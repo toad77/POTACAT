@@ -780,6 +780,12 @@
             <button type="button" id="cw-macro-send" class="cw-macro-tx">TX</button>
             <button type="button" id="cw-macro-cancel" class="cw-macro-esc">ESC</button>
           </div>
+          <div class="cw-macro-row">
+            <button type="button" id="cw-decode-btn" class="cw-macro-tx" aria-pressed="false" title="Show received Morse as text, from the radio's audio input">Decode</button>
+            <span id="cw-decode-status" class="cw-decode-status"></span>
+            <button type="button" id="cw-decode-clear" class="cw-macro-esc hidden">Clear</button>
+          </div>
+          <div id="cw-decode-text" class="cw-decode-text hidden"></div>
         </div>
         <div id="voice-macro-bar" class="cw-macro-box hidden">
           <div class="cw-macro-row">
@@ -5772,6 +5778,7 @@
   <script src="../lib/yaesu-tx-audio-input.js"></script>
   <script src="../lib/rig-audio-jack.js"></script>
   <script src="../lib/cw-sideband.js"></script>
+  <script src="../lib/cw-decoder.js"></script>
   <script src="../lib/cw-sidetone-source.js"></script>
   <script src="../lib/icom-usb-data-mod.js"></script>
   <script src="../lib/tx-channel.js"></script>
@@ -5860,6 +5867,7 @@
   <script src="../lib/sound-guard.js"></script>
   <script src="sounds.js"></script>
   <script src="app.js"></script>
+  <script src="cw-decode-panel.js"></script>
   <script src="station-setup.js"></script>
   <script src="first-run-radio.js"></script>
   <script src="first-run-cloud.js"></script>
