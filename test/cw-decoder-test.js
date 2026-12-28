@@ -67,6 +67,11 @@ check('noisy, uneven sending', () => {
   const { text } = decode(synth(MSG, { wpm: 20, noise: 0.1, jitter: 0.1 }));
   assert.ok(text.includes('K3SBP K3SBP K'), JSON.stringify(text));
 });
+// The squelch must not mute a signal that can still be read.
+check('weak signal in heavy noise still prints', () => {
+  const { text } = decode(synth(MSG, { wpm: 20, noise: 0.7 }));
+  assert.ok(text.includes('K3SBP'), JSON.stringify(text));
+});
 check('quiet audio', () => {
   const { text } = decode(synth(MSG, { wpm: 20, level: 0.02, noise: 0.002 }));
   assert.ok(text.includes('K3SBP K3SBP K'), JSON.stringify(text));
