@@ -76,6 +76,28 @@ check('noise alone decodes to next to nothing', () => {
     Array.from({ length: RATE * 20 }, ((r) => () => (r() - 0.5) * 0.3)(rng(7)))));
   assert.ok(text.replace(/ /g, '').length <= 4, JSON.stringify(text));
 });
+// What a radio's CW filter sends on an empty frequency: hiss around one pitch.
+function filteredNoise(secs, bw, seed) {
+  const rand = rng(seed);
+  let x = Array.from({ length: RATE * secs }, () => rand() - 0.5);
+  const w = 2 * Math.PI * 700 / RATE;
+  const a = Math.sin(w) * bw / 1400;
+  for (let pass = 0; pass < 3; pass++) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    x = x.map((v) => {
+      const y = (a * v - a * x2 + 2 * Math.cos(w) * y1 - (1 - a) * y2) / (1 + a);
+      x2 = x1; x1 = v; y2 = y1; y1 = y;
+      return y;
+    });
+  }
+  return x;
+}
+for (const bw of [500, 250, 100]) {
+  check(`hiss through a ${bw} Hz filter stays quiet`, () => {
+    const { text } = decode(filteredNoise(60, bw, 3));
+    assert.ok(text.replace(/ /g, '').length <= 4, JSON.stringify(text));
+  });
+}
 check('digital silence decodes nothing', () => {
   assert.strictEqual(decode(new Array(RATE * 5).fill(0)).text, '');
 });
