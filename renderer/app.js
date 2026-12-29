@@ -25875,7 +25875,20 @@ async function reloadCwEsmSettings(s) {
   return _cwBanks;
 }
 
+// The CW Decoder window shows the same bank and sends through this window.
+async function pushCwDecodeMacros() {
+  const banks = _cwBanks || await reloadCwEsmSettings();
+  const bank = appMode === 'activator' ? banks.run : banks.sp;
+  window.api.cwDecodeMacros(bank.filter((m) => m.text).map((m) => ({ label: m.label || '?', text: m.text })));
+}
+window.api.onCwDecodeMacrosWanted(() => pushCwDecodeMacros().catch(() => {}));
+window.api.onCwDecodeSend((text) => {
+  const out = expandDesktopCwMacros(text);
+  if (out) window.api.sendCwText(out);
+});
+
 async function updateCwMacroBar() {
+  pushCwDecodeMacros().catch(() => {});
   if (!cwMacroBar) return;
   cwMacroBar.classList.toggle('hidden', !cwMacroBoxVisible);
   if (quickShowCwMacros) quickShowCwMacros.checked = cwMacroBoxVisible;
@@ -31831,9 +31844,12 @@ function cwVarContext(side, call) {
 // {MYGRID} in a CW macro with no grid set: the macro is refused (lib/cw-banks.js).
 function cwReportNoGrid() {
   showLogToast(GridMacros.NO_GRID_TEXT, { warn: true, duration: 5000 });
+  window.api.cwDecodeNotice(GridMacros.NO_GRID_TEXT);
 }
 function cwReportUnknown(vars) {
-  showLogToast('Not sent: ' + vars.join(' ') + ' is not a macro variable POTACAT knows. Fix it in Settings > Station > Macros.', { warn: true, duration: 5000 });
+  const message = 'Not sent: ' + vars.join(' ') + ' is not a macro variable POTACAT knows. Fix it in Settings > Station > Macros.';
+  showLogToast(message, { warn: true, duration: 5000 });
+  window.api.cwDecodeNotice(message);
 }
 // The text goes out on the existing CW path, and the badge says SENDING for
 // about as long as the radio needs (the envelope main's duplicate guard uses).

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The CW Decoder window: listens to the radio's audio input and prints what
-// lib/cw-decoder.js reads. It listens while it is open, until Stop. Sound-card
+// lib/cw-decoder.js reads. It listens while it is open, until Pause. Sound-card
 // audio only (the LAN / DAX / TCI feeds arrive from main and are not wired).
+// Its macros are sent by the main window, which fills in {call} and the rest.
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -27,13 +28,13 @@
       if (s.stream) s.stream.getTracks().forEach((t) => t.stop());
       if (s.ctx) s.ctx.close().catch(() => {});
     }
-    btn.textContent = 'Start';
-    status.textContent = message || 'Stopped';
+    btn.textContent = 'Listen';
+    status.textContent = message || 'Paused';
   }
 
   async function start() {
     const mine = session = {};
-    btn.textContent = 'Stop';
+    btn.textContent = 'Pause';
     status.textContent = 'Starting…';
     try {
       const s = await window.api.getSettings();
@@ -100,7 +101,66 @@
     showPin(on);
     window.api.setAlwaysOnTop(on);
   });
-  window.api.getSettings().then((s) => showPin(s.cwDecodeAlwaysOnTop !== false)).catch(() => {});
+  window.api.getSettings().then((s) => {
+    showPin(s.cwDecodeAlwaysOnTop !== false);
+    showWpm(s.cwWpm || 20);
+  }).catch(() => {});
+
+  // Sending: the main window's CW macros, a line of text, Stop and the speed.
+  const tx = $('tx');
+  const line = $('line');
+  const notice = $('notice');
+  let wpm = 20;
+  let noticeTimer = null;
+
+  function showTx(on) {
+    tx.classList.toggle('hidden', !on);
+    $('show-tx').setAttribute('aria-pressed', String(on));
+  }
+  showTx(localStorage.getItem('cwDecodeMacros') !== 'false');
+  $('show-tx').addEventListener('click', () => {
+    const on = tx.classList.contains('hidden');
+    showTx(on);
+    localStorage.setItem('cwDecodeMacros', String(on));
+  });
+
+  function send(text) {
+    notice.textContent = '';
+    window.api.sendCw(text);
+  }
+  window.api.onMacros((list) => {
+    $('macros').replaceChildren(...list.map((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = m.label;
+      b.title = 'Transmit: ' + m.text;
+      b.addEventListener('click', () => send(m.text));
+      return b;
+    }));
+  });
+  window.api.macrosWanted();
+  window.api.onNotice((message) => {
+    notice.textContent = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 6000);
+  });
+
+  $('send').addEventListener('click', () => {
+    if (line.value.trim()) send(line.value.trim());
+    line.value = '';
+  });
+  line.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
+  $('cancel').addEventListener('click', () => { window.api.cwCancel(); line.value = ''; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('cancel').click(); });
+
+  function showWpm(v) {
+    wpm = Math.max(5, Math.min(50, v));
+    $('wpm').textContent = wpm;
+  }
+  const stepWpm = (by) => { showWpm(wpm + by); window.api.cwSetWpm(wpm); };
+  $('slower').addEventListener('click', () => stepWpm(-1));
+  $('faster').addEventListener('click', () => stepWpm(1));
+  window.api.onCwWpmChanged(showWpm);
 
   $('tb-min').addEventListener('click', () => window.api.minimize());
   $('tb-max').addEventListener('click', () => window.api.maximize());

@@ -1777,6 +1777,10 @@ function applyJtcatTxGain(value, origin) {
 // keyers → relay to the other windows → echo cw-config-ack to the phone. The
 // origin surface is skipped so it isn't fought by its own echo.
 let _cwWpmSaveTimer = null;
+// To the CW Decoder window, when it is open.
+function sendCwDecode(channel, payload) {
+  if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) cwDecodePopoutWin.webContents.send(channel, payload);
+}
 function applyCwWpm(wpm, origin) {
   let v = Number(wpm);
   if (!Number.isFinite(v)) return;
@@ -1792,6 +1796,7 @@ function applyCwWpm(wpm, origin) {
   if (cat && cat.connected) cat.setCwSpeed(v); // also updates cat._cwWpm (text keyer timing)
   if (origin !== 'main' && win && !win.isDestroyed()) win.webContents.send('cw-wpm-changed', v);
   if (origin !== 'vfo' && vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('cw-wpm-changed', v);
+  if (origin !== 'cw-decode') sendCwDecode('cw-wpm-changed', v);
   // Skip echoing to the phone that just set it (its cw-config already got a
   // unicast ack in remote-server) so we don't hand it back a "desktop change".
   if (origin !== 'remote' && remoteServer) remoteServer.broadcastCwConfig({ wpm: v });
@@ -47451,6 +47456,7 @@ function ownTxPrivilegeRefused(emission, freqHz) {
     if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 10000 });
   }
   if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('tune-blocked', why);
+  sendCwDecode('cw-decode-notice', why);
   if (jtcatPopoutWin && !jtcatPopoutWin.isDestroyed()) jtcatPopoutWin.webContents.send('jtcat-qso-state', { phase: 'error', error: why });
   if (remoteServer && remoteServer.hasClient && remoteServer.hasClient()) {
     try { remoteServer.sendToClient({ type: 'tune-blocked', reason: why }); } catch {}
@@ -51780,8 +51786,8 @@ function cloudShackNotice(text, kind) {
       return;
     }
     cwDecodePopoutWin = new BrowserWindow({
-      minWidth: 380, minHeight: 150,
-      width: 480, height: 260, title: 'CW Decoder',
+      minWidth: 380, minHeight: 220,
+      width: 480, height: 340, title: 'CW Decoder',
       backgroundColor: getThemeWindowBg(),
       show: false,
       alwaysOnTop: settings.cwDecodeAlwaysOnTop !== false, // default true, like the VFO
@@ -51795,7 +51801,7 @@ function cloudShackNotice(text, kind) {
       },
     });
     const w = cwDecodePopoutWin;
-    rememberWindowPlace(cwDecodePopoutWin, 'cwDecodePopoutBounds', { minWidth: 380, minHeight: 150 });
+    rememberWindowPlace(cwDecodePopoutWin, 'cwDecodePopoutBounds', { minWidth: 380, minHeight: 220 });
     w.show();
     w.setMenuBarVisibility(false);
     cwDecodePopoutWin.loadFile(path.join(__dirname, 'renderer', 'cw-decode-popout.html'), { query: themeQuery() });
@@ -51811,6 +51817,12 @@ function cloudShackNotice(text, kind) {
       if (input.key === 'F12' && input.type === 'keyDown') w.webContents.toggleDevTools();
     });
   });
+  // Its macros are the main window's: that window owns the banks and fills in
+  // {call}, {PARK} and the rest, so a press here asks it to send.
+  ipcMain.on('cw-decode-macros-wanted', () => { if (win && !win.isDestroyed()) win.webContents.send('cw-decode-macros-wanted'); });
+  ipcMain.on('cw-decode-send', (_e, text) => { if (win && !win.isDestroyed()) win.webContents.send('cw-decode-send', String(text || '')); });
+  ipcMain.on('cw-decode-macros', (_e, list) => sendCwDecode('cw-decode-macros', list));
+  ipcMain.on('cw-decode-notice', (_e, message) => sendCwDecode('cw-decode-notice', message));
   ipcMain.on('cw-decode-popout-minimize', () => { if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) cwDecodePopoutWin.minimize(); });
   ipcMain.on('cw-decode-popout-maximize', () => {
     if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) {
@@ -62684,7 +62696,8 @@ function cloudShackNotice(text, kind) {
     // Origin from the sending window so applyCwWpm doesn't echo back to it
     // (the main-window CW bar and the VFO popout both use this channel).
     const fromVfo = vfoPopoutWin && !vfoPopoutWin.isDestroyed() && e.sender === vfoPopoutWin.webContents;
-    applyCwWpm(wpm, fromVfo ? 'vfo' : 'main');
+    const fromDecode = cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed() && e.sender === cwDecodePopoutWin.webContents;
+    applyCwWpm(wpm, fromVfo ? 'vfo' : fromDecode ? 'cw-decode' : 'main');
   });
   ipcMain.on('cw-stop', () => {
     stopCwSidetoneCopy();

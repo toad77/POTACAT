@@ -570,6 +570,11 @@ contextBridge.exposeInMainWorld('api', {
   n3fjpCallInProgress: (call) => ipcRenderer.send('n3fjp-call-in-progress', call),
   onVfoPopoutStatus: (cb) => ipcRenderer.on('vfo-popout-status', (_e, open) => cb(open)),
   cwDecodePopoutOpen: () => ipcRenderer.send('cw-decode-popout-open'),
+  // The CW Decoder window's macros: this window fills them in and sends them.
+  cwDecodeMacros: (list) => ipcRenderer.send('cw-decode-macros', list),
+  cwDecodeNotice: (message) => ipcRenderer.send('cw-decode-notice', message),
+  onCwDecodeMacrosWanted: (cb) => ipcRenderer.on('cw-decode-macros-wanted', () => cb()),
+  onCwDecodeSend: (cb) => ipcRenderer.on('cw-decode-send', (_e, text) => cb(text)),
   // JTCAT pop-out
   // Optional mode ('PSK31' | 'JTTY' | ...): an already-open window switches to it.
   jtcatPopoutOpen: (mode) => ipcRenderer.send('jtcat-popout-open', mode),

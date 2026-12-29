@@ -27,4 +27,11 @@ const page = read('renderer/cw-decode-popout.js');
 for (const [, name] of page.matchAll(/window\.api\.(\w+)/g)) {
   assert.ok(new RegExp(`\\b${name}:`).test(preload), `the preload offers ${name}`);
 }
+
+// Its macros transmit: the main window fills them in and sends them, so this
+// page never expands or keys a text itself.
+assert.ok(!/send-cw-text/.test(preload), 'the window asks the main window to send');
+assert.ok(/onCwDecodeSend\(\(text\) => \{\n\s*const out = expandDesktopCwMacros\(text\);\n\s*if \(out\) window\.api\.sendCwText\(out\);/.test(app));
+assert.ok(/async function updateCwMacroBar\(\) \{\n\s*pushCwDecodeMacros\(\)/.test(app), 'a macro edit or a mode change reaches the window');
+assert.ok(/ipcRenderer\.send\('cw-cancel'\)/.test(preload), 'Stop TX uses the one cancel');
 console.log('cw-decode-window: ok');
