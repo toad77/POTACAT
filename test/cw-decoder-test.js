@@ -117,6 +117,14 @@ check('a noise blip before a slow signal does not set the speed', () => {
   const { text } = decode(blip.concat(synth('W0MAB DE K', { wpm: 7, pitch: 700, noise: 0.01 })));
   assert.ok(text.endsWith('W0MAB DE K'), JSON.stringify(text));
 });
+// Hand senders run letters together: SOTA printed as SOK, LAST as L<AS>T.
+for (const charGap of [2.2, 2]) {
+  check(`letters sent ${charGap} dots apart`, () => {
+    const want = 'LAST SOTA ABT 2 WEEKS AGO';
+    const { text } = decode(synth(want, { wpm: 16, pitch: 700, noise: 0.02, charGap, wordGap: 7 }));
+    assert.strictEqual(text, want);
+  });
+}
 check('quick shallow fading', () => {
   assert.strictEqual(decode(synth(MSG, { fadeSecs: 2, fadeDepth: 0.67, noise: 0.01 })).text, MSG);
 });
