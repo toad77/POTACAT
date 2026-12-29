@@ -11328,6 +11328,8 @@ function loadCwMacroEditor(s) {
   renderCwMacroEditor(_cwEditorBanks[_cwEditorTab]);
   const esm = document.getElementById('set-cw-esm');
   if (esm) esm.checked = s.cwEsmEnabled === true;
+  const clip = document.getElementById('set-cw-decode-clip');
+  if (clip) clip.checked = s.cwDecodeSaveClip === true;
 }
 function switchCwBankTab(bank) {
   if (bank === _cwEditorTab) return;
@@ -20314,6 +20316,7 @@ settingsSave.addEventListener('click', async () => {
   const cwSidetoneVolumeVal = parseInt(setCwSidetoneVolume.value, 10);
   const cwBanksVal = readCwMacroEditor();
   const cwEsmEl = document.getElementById('set-cw-esm');
+  const cwDecodeClipEl = document.getElementById('set-cw-decode-clip');
   const potaParksPath = setPotaParksPath.value.trim() || '';
   const hideWorkedParksEnabled = setHideWorkedParks.checked;
   const loggingEnabled = true; // always on; cloud sync is the choice
@@ -20612,6 +20615,7 @@ settingsSave.addEventListener('click', async () => {
     cwMacros: cwBanksVal.sp,      // the Hunter (S&P) bank; phones read it as remoteCwMacros
     cwMacrosRun: cwBanksVal.run,  // the Activator (Run) bank (#741)
     cwEsmEnabled: !!(cwEsmEl && cwEsmEl.checked), // Enter Sends Message: off unless the operator turns it on
+    cwDecodeSaveClip: !!(cwDecodeClipEl && cwDecodeClipEl.checked), // Save Clip in the CW Decoder window: off until asked for
     hotkeys: hotkeyBindings,
     enableRemote: remoteEnabled,
     remoteAccess: remoteAccessVal,

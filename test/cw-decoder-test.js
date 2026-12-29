@@ -151,6 +151,28 @@ for (const [name, charGap, wordGap] of [['stretched', 6, 14], ['squeezed', 2.5, 
     assert.ok(text.endsWith('K3SBP K UR 599 IN PA TNX 73'), JSON.stringify(text));
   });
 }
+// Slow on purpose: letters at 15 WPM with long gaps between them. Each gap is
+// longer than a look for the pitch, and hiss in it must not win the filter.
+for (const [charGap, wordGap] of [[7, 17], [10, 25]]) {
+  for (const hiss of [0, 0.25]) {
+    check(`letters ${charGap} dots apart${hiss ? ' in hiss' : ''}`, () => {
+      const sig = synth('THE GROUND LEAD PLUG IS CONNECTED', { wpm: 15, pitch: 700, level: 0.05, charGap, wordGap, tail: 3 });
+      const noise = filteredNoise(Math.ceil(sig.length / RATE), 300, 1);
+      const { text } = decode(sig.map((v, i) => v + noise[i] * hiss));
+      // The first words may be spent learning the spacing, and a burst of
+      // hiss may hide one word gap.
+      const end = 'LEAD PLUG IS CONNECTED';
+      assert.ok(errors(text.trim().slice(-end.length), end) <= (hiss ? 4 : 0), JSON.stringify(text));
+    });
+  }
+}
+check('a much weaker station answers on another pitch', () => {
+  const call = synth('CQ CQ DE W1AW K', { wpm: 18, pitch: 700, level: 0.05, tail: 1 });
+  const all = call.concat(synth('W1AW DE K3SBP K', { wpm: 20, pitch: 560, level: 0.01, tail: 2 }));
+  const hiss = filteredNoise(Math.ceil(all.length / RATE), 500, 1);
+  const { text } = decode(all.map((v, i) => v + hiss[i] * 0.1));
+  assert.strictEqual(text, 'CQ CQ DE W1AW K W1AW DE K3SBP K');
+});
 check('quiet audio', () => {
   const { text } = decode(synth(MSG, { wpm: 20, level: 0.02, noise: 0.002 }));
   assert.ok(text.includes('K3SBP K3SBP K'), JSON.stringify(text));

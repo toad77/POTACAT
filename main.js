@@ -51818,6 +51818,7 @@ function cloudShackNotice(text, kind) {
     });
   });
   // Save Clip: the WAV lib/cw-clip.js built in the window, where the operator puts it.
+  ipcMain.handle('cw-decode-clip-wanted', () => settings.cwDecodeSaveClip === true);
   ipcMain.handle('cw-decode-save-clip', async (_e, wav) => {
     const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
     const { canceled, filePath } = await dialog.showSaveDialog(cwDecodePopoutWin || win, {
@@ -59130,6 +59131,7 @@ function cloudShackNotice(text, kind) {
     // JTCAT's receive audio has one writer too, jtcat-set-rx-source (#243).
     delete newSettings.jtcatRxSource;
     stampSstvTemplatesPatch(newSettings);
+    if (newSettings && 'cwDecodeSaveClip' in newSettings) sendCwDecode('cw-decode-clip', newSettings.cwDecodeSaveClip === true);
     setImmediate(() => afterSstvSettingsSaved(newSettings));
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).

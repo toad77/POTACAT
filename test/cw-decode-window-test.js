@@ -34,4 +34,9 @@ assert.ok(!/send-cw-text/.test(preload), 'the window asks the main window to sen
 assert.ok(/onCwDecodeSend\(\(text\) => \{\n\s*const out = expandDesktopCwMacros\(text\);\n\s*if \(out\) window\.api\.sendCwText\(out\);/.test(app));
 assert.ok(/async function updateCwMacroBar\(\) \{\n\s*pushCwDecodeMacros\(\)/.test(app), 'a macro edit or a mode change reaches the window');
 assert.ok(/ipcRenderer\.send\('cw-cancel'\)/.test(preload), 'Stop TX uses the one cancel');
+
+// Save Clip is off until the operator asks for it, and then no sound is kept.
+assert.ok(/id="save"[^>]* hidden>/.test(read('renderer/cw-decode-popout.html')));
+assert.ok(/handle\('cw-decode-clip-wanted', \(\) => settings\.cwDecodeSaveClip === true\)/.test(main));
+assert.ok(/let clip = null;/.test(page) && /if \(clip\) \{\n\s*clip\.push\(/.test(page));
 console.log('cw-decode-window: ok');

@@ -15,11 +15,20 @@
 
   let session = null; // { stream, ctx } while listening; replaced on every start
 
-  // The last minutes of sound and text, in memory only, for Save Clip.
-  const clip = new window.CwClip.CwClip({ sampleRate: 12000, maxSecs: 300 });
+  // The last minutes of sound and text, in memory only, for Save Clip. Null
+  // unless Settings asks for it: then no sound is kept at all.
+  let clip = null;
+  function setClip(on) {
+    if (on === !!clip) return;
+    clip = on ? new window.CwClip.CwClip({ sampleRate: 12000, maxSecs: 300 }) : null;
+    $('save').hidden = !on;
+    $('save').disabled = true;
+  }
+  window.api.clipWanted().then(setClip);
+  window.api.onClipWanted(setClip);
 
   function append(text) {
-    clip.addText(text);
+    if (clip) clip.addText(text);
     const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
     out.textContent = (out.textContent + text).slice(-MAX_CHARS);
     if (atEnd) out.scrollTop = out.scrollHeight;
@@ -75,8 +84,10 @@
       });
       node.port.onmessage = (e) => {
         if (session !== mine) return;
-        clip.push(e.data); // first: the text below belongs to this sound
-        $('save').disabled = false;
+        if (clip) {
+          clip.push(e.data); // first: the text below belongs to this sound
+          $('save').disabled = false;
+        }
         decoder.push(e.data);
         status.textContent = decoder.pitch ? `${decoder.pitch} Hz · ${decoder.wpm} WPM` : 'Listening…';
       };
@@ -155,6 +166,7 @@
   window.api.onNotice((message) => say(message));
 
   $('save').addEventListener('click', async () => {
+    if (!clip) return;
     const wav = clip.toWav('POTACAT CW Decoder, ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + 'Z. ' + status.textContent);
     const r = await window.api.saveClip(wav).catch((err) => ({ ok: false, error: err.message }));
     if (r.ok) say('Saved ' + r.name, true);
