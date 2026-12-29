@@ -569,6 +569,7 @@ contextBridge.exposeInMainWorld('api', {
   // A station the operator picked: its call to N3FJP's entry window (#712; main decides if and when).
   n3fjpCallInProgress: (call) => ipcRenderer.send('n3fjp-call-in-progress', call),
   onVfoPopoutStatus: (cb) => ipcRenderer.on('vfo-popout-status', (_e, open) => cb(open)),
+  cwDecodePopoutOpen: () => ipcRenderer.send('cw-decode-popout-open'),
   // JTCAT pop-out
   // Optional mode ('PSK31' | 'JTTY' | ...): an already-open window switches to it.
   jtcatPopoutOpen: (mode) => ipcRenderer.send('jtcat-popout-open', mode),

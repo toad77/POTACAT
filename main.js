@@ -1814,6 +1814,7 @@ function _pairScreenAdvertState() {
 let pairRequestPopoutWin = null; // tap-to-pair Approve/Deny popout
 let vfoPopoutWin = null;     // pop-out VFO window
 let _lastVfoTunedSpot = null; // the last activator card sent to the VFO window
+let cwDecodePopoutWin = null; // pop-out CW Decoder window
 let conditionsPopoutWin = null; // pop-out Conditions (solar / propagation)
 let jtcatPopoutWin = null;   // pop-out JTCAT window
 let jtcatWorkAreaWatched = false; // #857: the screen listeners below are attached once
@@ -43794,7 +43795,7 @@ function createWindow() {
     // Remember which pop-outs were open (#1159: lib/window-reopen.js, only
     // windows that do nothing to the radio when they open).
     const openWins = { popoutWin, qsoPopoutWin, spotsPopoutWin, clusterPopoutWin, vfoPopoutWin, logPopoutWin,
-      conditionsPopoutWin, scopePopoutWin, bandspreadPopoutWin, actmapPopoutWin, propPopoutWin };
+      cwDecodePopoutWin, conditionsPopoutWin, scopePopoutWin, bandspreadPopoutWin, actmapPopoutWin, propPopoutWin };
     Object.assign(settings, WindowReopen.openFlags((name) => !!(openWins[name] && !openWins[name].isDestroyed())));
     saveSettings(settings);
     _appWindowsClosing = true; // the log window closing now declines nothing
@@ -51769,6 +51770,58 @@ function cloudShackNotice(text, kind) {
 
   ipcMain.on('vfo-popout-theme', (_e, theme) => {
     if (vfoPopoutWin && !vfoPopoutWin.isDestroyed()) vfoPopoutWin.webContents.send('vfo-popout-theme', theme);
+  });
+
+  // --- CW Decoder window: received Morse as text (renderer/cw-decode-popout.js) ---
+  ipcMain.on('cw-decode-popout-open', () => {
+    if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) {
+      if (cwDecodePopoutWin.isMinimized()) cwDecodePopoutWin.restore();
+      cwDecodePopoutWin.focus();
+      return;
+    }
+    cwDecodePopoutWin = new BrowserWindow({
+      minWidth: 380, minHeight: 150,
+      width: 480, height: 260, title: 'CW Decoder',
+      backgroundColor: getThemeWindowBg(),
+      show: false,
+      alwaysOnTop: settings.cwDecodeAlwaysOnTop !== false, // default true, like the VFO
+      ...windowFrame(),
+      icon: getIconPath(),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload-cw-decode-popout.js'),
+        contextIsolation: true, nodeIntegration: false,
+        autoplayPolicy: 'no-user-gesture-required', // it listens as soon as it opens
+        backgroundThrottling: false, // keeps decoding while covered or minimized
+      },
+    });
+    const w = cwDecodePopoutWin;
+    rememberWindowPlace(cwDecodePopoutWin, 'cwDecodePopoutBounds', { minWidth: 380, minHeight: 150 });
+    w.show();
+    w.setMenuBarVisibility(false);
+    cwDecodePopoutWin.loadFile(path.join(__dirname, 'renderer', 'cw-decode-popout.html'), { query: themeQuery() });
+    const { powerMonitor } = require('electron');
+    const detachKeepOnTop = KeepOnTop.keepOnTop(w, () => settings.cwDecodeAlwaysOnTop !== false, [
+      ...(win && !win.isDestroyed() ? KeepOnTop.MAIN_WINDOW_EVENTS.map((e) => [win, e]) : []),
+      ...KeepOnTop.OWN_WINDOW_EVENTS.map((e) => [w, e]),
+      ...KeepOnTop.SCREEN_EVENTS.map((e) => [screen, e]),
+      ...KeepOnTop.POWER_EVENTS.map((e) => [powerMonitor, e]),
+    ]);
+    w.on('closed', () => { detachKeepOnTop(); cwDecodePopoutWin = null; });
+    w.webContents.on('before-input-event', (_e, input) => {
+      if (input.key === 'F12' && input.type === 'keyDown') w.webContents.toggleDevTools();
+    });
+  });
+  ipcMain.on('cw-decode-popout-minimize', () => { if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) cwDecodePopoutWin.minimize(); });
+  ipcMain.on('cw-decode-popout-maximize', () => {
+    if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) {
+      cwDecodePopoutWin.isMaximized() ? cwDecodePopoutWin.unmaximize() : cwDecodePopoutWin.maximize();
+    }
+  });
+  ipcMain.on('cw-decode-popout-close', () => { if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) cwDecodePopoutWin.close(); });
+  ipcMain.on('cw-decode-set-always-on-top', (_e, on) => {
+    settings.cwDecodeAlwaysOnTop = !!on;
+    if (cwDecodePopoutWin && !cwDecodePopoutWin.isDestroyed()) cwDecodePopoutWin.setAlwaysOnTop(!!on);
+    saveSettings(settings);
   });
 
   // Conditions popout — solar / propagation panel in its own window.

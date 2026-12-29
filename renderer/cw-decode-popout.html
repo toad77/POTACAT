@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script src="popout-theme-boot.js"></script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+  <title>POTACAT — CW Decoder</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg-primary); color: var(--text-primary); }
+    body { display: flex; flex-direction: column; }
+    .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex-shrink: 0; }
+    .bar button {
+      min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+      color: var(--text-primary); background: var(--bg-secondary);
+      border: 1px solid var(--border-primary); border-radius: 4px;
+    }
+    .bar button:hover { background: var(--bg-hover); }
+    .bar button[aria-pressed="true"] { border-color: var(--accent-green); color: var(--accent-green); }
+    #status { flex: 1; min-width: 0; font-size: 13px; color: var(--text-secondary); }
+    #text {
+      flex: 1; min-height: 0; overflow-y: auto; margin: 0 10px 10px; padding: 8px 10px;
+      border: 1px solid var(--border-primary); border-radius: 4px; background: var(--bg-secondary);
+      font: 18px/1.45 monospace; white-space: pre-wrap; overflow-wrap: break-word;
+      cursor: text; user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="titlebar">
+    <span class="titlebar-title">CW Decoder</span>
+    <div class="titlebar-controls">
+      <button class="titlebar-btn" id="tb-min" title="Minimize">&#x2013;</button>
+      <button class="titlebar-btn" id="tb-max" title="Maximize">&#x25A1;</button>
+      <button class="titlebar-btn titlebar-close" id="tb-close" title="Close">&#x2715;</button>
+    </div>
+  </div>
+  <div class="bar">
+    <button type="button" id="listen">Start</button>
+    <span id="status" role="status"></span>
+    <button type="button" id="clear">Clear</button>
+    <button type="button" id="pin" aria-pressed="true">On top</button>
+  </div>
+  <div id="text" tabindex="0" aria-label="Decoded text"></div>
+  <script src="../lib/cw-decoder.js"></script>
+  <script src="cw-decode-popout.js"></script>
+</body>
+</html>

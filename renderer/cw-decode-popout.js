@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Decode button in the CW macro box: listens to the radio's audio input
-// and prints what lib/cw-decoder.js reads. Off until pressed. Sound-card
+// The CW Decoder window: listens to the radio's audio input and prints what
+// lib/cw-decoder.js reads. It listens while it is open, until Stop. Sound-card
 // audio only (the LAN / DAX / TCI feeds arrive from main and are not wired).
 (function () {
   'use strict';
-  const btn = document.getElementById('cw-decode-btn');
-  if (!btn || !window.CwDecoder) return;
-  const out = document.getElementById('cw-decode-text');
-  const status = document.getElementById('cw-decode-status');
-  const clearBtn = document.getElementById('cw-decode-clear');
-  const box = document.getElementById('cw-macro-bar');
-  const MAX_CHARS = 2000;
+  const $ = (id) => document.getElementById(id);
+  const btn = $('listen');
+  const out = $('text');
+  const status = $('status');
+  const pin = $('pin');
+  const MAX_CHARS = 20000;
 
   let session = null; // { stream, ctx } while listening; replaced on every start
 
@@ -28,17 +27,13 @@
       if (s.stream) s.stream.getTracks().forEach((t) => t.stop());
       if (s.ctx) s.ctx.close().catch(() => {});
     }
-    btn.textContent = 'Decode';
-    btn.setAttribute('aria-pressed', 'false');
-    status.textContent = message || '';
+    btn.textContent = 'Start';
+    status.textContent = message || 'Stopped';
   }
 
   async function start() {
     const mine = session = {};
     btn.textContent = 'Stop';
-    btn.setAttribute('aria-pressed', 'true');
-    out.classList.remove('hidden');
-    clearBtn.classList.remove('hidden');
     status.textContent = 'Starting…';
     try {
       const s = await window.api.getSettings();
@@ -94,11 +89,22 @@
   }
 
   btn.addEventListener('click', () => { if (session) stop(); else start(); });
-  clearBtn.addEventListener('click', () => { out.textContent = ''; });
-  // Selecting decoded text must not drag the box.
-  out.addEventListener('mousedown', (e) => e.stopPropagation());
-  // Closing the box releases the audio device.
-  new MutationObserver(() => {
-    if (session && box.classList.contains('hidden')) stop();
-  }).observe(box, { attributes: true, attributeFilter: ['class'] });
+  $('clear').addEventListener('click', () => { out.textContent = ''; });
+
+  function showPin(on) {
+    pin.setAttribute('aria-pressed', String(on));
+    pin.title = on ? 'Kept on top: click to release' : 'Keep this window on top';
+  }
+  pin.addEventListener('click', () => {
+    const on = pin.getAttribute('aria-pressed') !== 'true';
+    showPin(on);
+    window.api.setAlwaysOnTop(on);
+  });
+  window.api.getSettings().then((s) => showPin(s.cwDecodeAlwaysOnTop !== false)).catch(() => {});
+
+  $('tb-min').addEventListener('click', () => window.api.minimize());
+  $('tb-max').addEventListener('click', () => window.api.maximize());
+  $('tb-close').addEventListener('click', () => window.api.close());
+
+  start();
 })();

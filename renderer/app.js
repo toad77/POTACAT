@@ -15899,6 +15899,7 @@ if (window.api.onOpenSettingsWinlink) window.api.onOpenSettingsWinlink(async () 
 });
 bindClick(document.getElementById('view-js8call-btn'), () => { if (window.api.js8PopoutOpen) window.api.js8PopoutOpen(); });
 bindClick(document.getElementById('view-sstv-btn'), () => window.api.sstvPopoutOpen());
+for (const id of ['view-cw-decode-btn', 'cw-decode-btn']) bindClick(document.getElementById(id), () => window.api.cwDecodePopoutOpen());
 bindClick(document.getElementById('view-scope-btn'), () => { if (window.api.scopePopoutOpen) window.api.scopePopoutOpen(); });
 bindClick(document.getElementById('view-atu-wizard-btn'), () => { if (window.api.atuWizardOpen) window.api.atuWizardOpen(); });
 bindClick(document.getElementById('view-bandspread-btn'), () => {
