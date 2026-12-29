@@ -130,6 +130,7 @@ const TESTS = [
   'test/jtcat-test.js',
   'test/jtcat-qso-view-test.js',     // #807: an older phone sees the RR73 step only once the QSO is logged
   'test/jtcat-parser-test.js',
+  'test/jtcat-cq-no-callsign-test.js', // a CQ with no callsign in it is never answered, on any surface (#1420)
   'test/jtcat-qso-card-test.js',     // QSO logged is a centred card in theme colours
   'test/ft8-engine-rebaseline-test.js',
   'test/jtcat-latency-log-test.js',
@@ -441,6 +442,7 @@ const TESTS = [
   'test/rig-list-lost-test.js', // #314: moving the operator pointer keeps the rig list; a catTarget becomes a rig only from a file with no rig list, and the log says so
   'test/rig-dedupe-test.js', // #1236: only exact copies of a rig are removed at startup; two rigs on one connection stay
   'test/qsos-today-test.js', // #1239: QSOs today in the main toolbar, the phone's count rules
+  'test/jtcat-today-layout-test.js',
   'test/jtcat-card-today-count-test.js', // the JTCAT QSO logged card shows the TODAY pill's count, this QSO included (design A, 2026-12-10)
   'test/cw-sidetone-stop-test.js', // #1270: the CW copy sent to the phone stops on every CW stop
   'test/cw-sidetone-listen-source-test.js', // #1224: the CW copy never moves the phone off the SDR it listens to
@@ -691,6 +693,7 @@ const TESTS = [
   'test/lz3aw-round11-test.js',
   'test/lz3aw-round12-test.js',
   'test/paddle-bounce-test.js',
+  'test/precise-timer-test.js',
   'test/keyer-modes-test.js', // Iambic A, Iambic B and Ultimatic against test/fixtures/keyer-cases.json
   'test/web-keyer-modes-test.js', // ECHOCAT Web's keyer on the same cases; cw-config acks ultimatic; U button gated
   'test/web-keyer-late-release-test.js', // #244: a held paddle's late release withdraws an element not yet sounding
@@ -862,6 +865,7 @@ const TESTS = [
   'test/dxcc-progress-test.js',
   'test/wspr-legend-test.js',
   'test/directory-echocat-seed-test.js',
+  'test/pota-spotter-column-test.js', // #1418: POTA and WWFF rows carry who posted the spot
   'test/pota-email-spot-test.js',
   'test/kf0u-stuck-ptt-test.js',
   'test/active-rig-heal-test.js',
@@ -1025,6 +1029,7 @@ const TESTS = [
   'test/launcher-cert-der-test.js', // Remote Launcher cert: minimal DER serial; a saved cert that doesn't parse is regenerated
   'test/clean-exit-marker-test.js', // #550: a Launcher run never consumes the GUI's clean-exit marker or rotates its startup.log, so a clean quit is not reported as a crash
   'test/serial-quit-test.js', // #657: every serial port closed and every native serial call finished before quit (macOS SIGABRT)
+  'test/serial-last-writes-test.js', // #1412: commands written just before a serial port closes still go out (radio menus put back)
   'test/remote-tune-click-label-test.js', // #756: the ECHOCAT Web tuneClick switch is labelled for the click sound, not "Tap to Tune"
   'test/tune-link-guard-test.js', // a potacat://tune link stops Run, Hunt, the WSPR beacon, the Spot Target, a QSO and TX before it tunes; notice in the main and JTCAT windows
   'test/test-manifest-complete-test.js', // every test/ and lib/ *-test.js / *.test.js is in TESTS or in EXCEPTIONS below, so no test file silently never runs
@@ -1089,6 +1094,7 @@ const SERIAL = new Set([
   'test/rigctld-poll-pacing-test.js', // a fake slow radio on real timers (60-150 ms per command, a 2 s reply wait)
   'test/atu-wizard-test.js', // runs the wizard on a 40x clock over real timers; under load a point times out (K3SBP run 1 case)
   'test/tci-audio-test.js', // 2 s budgets for a loopback TCI server to answer; missed in 2 of 9 parallel runs on a loaded machine, never alone
+  'test/precise-timer-test.js', // measures real milliseconds
   'test/paddle-bounce-test.js', // web keyer element timing in real milliseconds; a dash was cut short once under load
   'test/civ-pacing-test.js', // fixed 60/200 ms waits on a fake CI-V radio; failed four pushes under parallel load on 2026-11-22, passes alone
   'test/ptt-client-id-test.js', // fixed port 17461; "Port 17461 busy" blocked two pushes under parallel load on 2026-11-23, passes alone

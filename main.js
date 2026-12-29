@@ -634,6 +634,7 @@ const sstvPost = require('./lib/sstv-post');
 const { FreedvReporterClient } = require('./lib/freedv-reporter');
 const FreedvSpotMerge = require('./lib/freedv-spot-merge'); // #742: one row per FreeDV station across PSKReporter + FreeDV Reporter
 const { IambicKeyer } = require('./lib/keyer');
+const { setPreciseTimeout, clearPreciseTimeout } = require('./lib/precise-timer'); // CW key edges on time (Windows timers can be 15 ms late)
 const { WinKeyer } = require('./lib/winkeyer');
 const { parsePotaParksCSV, parsePotaActivationsCSV } = require('./lib/pota-parks');
 const { PotaSync } = require('./lib/pota-sync');
@@ -1352,13 +1353,31 @@ function afterSstvSettingsSaved(patch, opts) {
   if (!(opts && opts.fromCloud) && sstvTemplateSync) sstvTemplateSync.schedulePush();
 }
 
-function saveSettings(s) {
+function saveSettings(s, entered) {
   // Auto-migrate on first save if we're in legacy single-file mode and
   // a callsign exists. Picks up users upgrading from a pre-multi-op build.
   if (!s.activeProfile && s.myCallsign) {
     const call = String(s.myCallsign).toUpperCase();
+    // #1413: a callsign typed back in after settings.json was lost has a saved
+    // station on this computer. Take it back; never write the blank one over it.
+    const saved = _readJsonSafe(profileSettingsPath(call), null);
+    if (!saved && fs.existsSync(profileSettingsPath(call))) {
+      // It is there but another program holds it: leave it alone, and try again
+      // on the next save. (A damaged one is kept as .corrupt and replaced.)
+      try { fs.readFileSync(profileSettingsPath(call)); } catch (err) {
+        console.warn('[multi-op] the saved settings of ' + call + ' could not be read (' + err.message + '); not replaced');
+        _writeJsonAtomic(SETTINGS_PATH, s);
+        return;
+      }
+    }
+    const adopted = ProfileSwitchGuard.adoptSavedProfile(s, saved, (k) => GLOBAL_KEYS.has(k), entered);
     s.activeProfile = call;
-    console.log('[multi-op] migrating legacy settings.json → profiles/' + call + '/');
+    console.log(adopted
+      ? '[multi-op] ' + call + ' already has saved settings on this computer: using them'
+      : '[multi-op] migrating legacy settings.json → profiles/' + call + '/');
+    if (adopted && win && !win.isDestroyed()) {
+      win.webContents.send('app-notice', { message: `POTACAT found the saved settings for ${call} on this computer and is using them. Restart POTACAT to finish, then check Settings > Station and Settings > Radio.`, warn: true, duration: 20000 });
+    }
   }
   if (!s.activeProfile) {
     // Still no profile (no callsign yet). Write as flat global so we don't
@@ -1376,7 +1395,10 @@ function setActiveProfilePointer(callsign) {
   // alone (rig list gone); the machine keys in memory are the floor.
   const disk = _readJsonSafe(SETTINGS_PATH, null);
   if (!disk) console.warn('[multi-op] settings.json could not be read while moving the operator pointer; writing the machine settings held in memory');
-  const global = ProfileSwitchGuard.globalWithPointer(disk, settings ? _splitSettings(settings).global : null, callsign);
+  // #1413: a settings.json with no operator yet is flat, and what it holds would
+  // win over the chosen operator's own file. Only the machine keys stay.
+  const flat = disk && !disk.activeProfile && _readJsonSafe(profileSettingsPath(callsign), null);
+  const global = ProfileSwitchGuard.globalWithPointer(flat ? _splitSettings(disk).global : disk, settings ? _splitSettings(settings).global : null, callsign);
   _writeJsonAtomic(SETTINGS_PATH, global);
 }
 
@@ -4835,6 +4857,7 @@ let _pttReleasePending = false;
 // Peak microphone level from the device during the current remote PTT press
 // (fed by the bridge's TX meter); summarised to the log on release.
 const _remoteTxPress = { on: false, peak: 0, since: 0 };
+let _echoTxOutputBlocked = false; // #1414: the audio bridge has no output device for the phone's voice
 const REMOTE_TX_SILENT_PEAK = 0.003; // ≈ -50 dBFS: below this nothing was said
 function noteRemoteTxPress(down) {
   if (down) {
@@ -20965,9 +20988,7 @@ async function saveQsoRecord(qsoData, opts) {
     // Mirror into the richer ragchew-logger index so a freshly-saved QSO
     // appears in "Past QSOs with <call>" without a full log re-parse.
     appendToQsoDetailsIndex(qsoData);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('worked-qsos', [...workedQsos.entries()]);
-    }
+    publishWorkedQsos();
     if (remoteServer && remoteServer.running) {
       remoteServer.sendWorkedQsos([...workedQsos.entries()]);
     }
@@ -21393,7 +21414,7 @@ function connectWsjtx() {
       const entry = { date: qsoDate, ref: spot ? (spot.reference || '').toUpperCase() : '', myRef: '', band, mode };
       if (!workedQsos.has(call)) workedQsos.set(call, []);
       workedQsos.get(call).push(entry);
-      if (win && !win.isDestroyed()) win.webContents.send('worked-qsos', [...workedQsos.entries()]);
+      publishWorkedQsos();
       if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()]);
       // Update roster needed sets
       rosterWorkedCalls.add(call);
@@ -29831,10 +29852,17 @@ function stopTciScope(why) {
 }
 
 /** Tune a TCI rig (tuneRadio). */
-function tciRigTune(freqHz, mode) {
+function tciRigTune(freqHz, mode, onModeChanged) {
   const why = !tciRig ? 'The TCI server is not connected'
     : tciRig.tune(freqHz, CwSideband.requestFor(mode, CwSideband.settingOf(activeRigAudioJack().rig)), { dataMode: RigAudioJack.digitalUsesData({ jack: activeRigAudioJack().jack, useDataMode: settings.jtcatUseDataMode !== false }) });
-  if (!why) return;
+  if (!why) {
+    // Thetis follows the DATA-mode setting; Zeus always takes digital in DIGU (lib/tci-rig.js).
+    if (onModeChanged && tciRig.isThetis) {
+      const t = RigAudioJack.tuneMode(mode, { useDataMode: settings.jtcatUseDataMode !== false });
+      if (t.mode !== mode) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode));
+    }
+    return;
+  }
   sendCatLog(`[TCI] Tune refused: ${why}`);
   for (const w of [win, jtcatPopoutWin, vfoPopoutWin]) {
     if (w && !w.isDestroyed()) w.webContents.send('tune-blocked', why);
@@ -30898,7 +30926,7 @@ const _MORSE_TABLE = {
   '5':'.....','6':'-....','7':'--...','8':'---..','9':'----.','?':'..--..','=':'-...-',
   '/':'-..-.','.':'.-.-.-',',':'--..--','+':'.-.-.','-':'-....-',
 };
-let _cwDtrSendTimers = []; // outstanding setTimeout ids so a new send can cancel an in-flight one
+let _cwDtrSendTimers = []; // outstanding setPreciseTimeout handles so a new send can cancel an in-flight one
 let _cwDtrEndTimer = null;
 let _cwStuckKeyWatchdog = null; // fires past a message's envelope to force the key line low if it latched
 const CW_STUCK_KEY_MARGIN_MS = 500; // watchdog fires this long after the envelope's own key-up
@@ -30919,8 +30947,8 @@ let _lastCwKeyMs = 0; // last time we drove the CW key line — for the link-los
 // throws harmlessly (nothing software can do — the caveat).
 function dropCwKeyLine(reason) {
   if (_cwStuckKeyWatchdog) { clearTimeout(_cwStuckKeyWatchdog); _cwStuckKeyWatchdog = null; }
-  if (_cwDtrSendTimers.length) { for (const t of _cwDtrSendTimers) clearTimeout(t); _cwDtrSendTimers = []; }
-  if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+  if (_cwDtrSendTimers.length) { for (const t of _cwDtrSendTimers) clearPreciseTimeout(t); _cwDtrSendTimers = []; }
+  if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   if (!(cwKeyPort && cwKeyPort.isOpen)) {
     // No live handle to drop through. If a key port is configured the line may
     // be stranded high on a device that vanished mid-key — flag it so link
@@ -31270,12 +31298,12 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
     // Append: start where the queue ends, with the inter-character gap the
     // previous character already left. Nothing in flight is touched.
     t = Math.max(0, _cwDtrQueueEndAt - Date.now());
-    if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+    if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   } else {
     // Cancel any in-flight DTR keying so re-sending mid-message starts clean.
-    for (const tm of _cwDtrSendTimers) clearTimeout(tm);
+    for (const tm of _cwDtrSendTimers) clearPreciseTimeout(tm);
     _cwDtrSendTimers = [];
-    if (_cwDtrEndTimer) { clearTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
+    if (_cwDtrEndTimer) { clearPreciseTimeout(_cwDtrEndTimer); _cwDtrEndTimer = null; }
   }
 
   const unitMs = 1200 / Math.max(5, Math.min(60, wpm || 20));
@@ -31300,8 +31328,8 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
       const dur = (morse[i] === '.' ? 1 : 3) * unitMs;
       const downAt = t;
       const upAt = t + dur;
-      _cwDtrSendTimers.push(setTimeout(() => setKey(true), downAt));
-      _cwDtrSendTimers.push(setTimeout(() => setKey(false), upAt));
+      _cwDtrSendTimers.push(setPreciseTimeout(() => setKey(true), downAt));
+      _cwDtrSendTimers.push(setPreciseTimeout(() => setKey(false), upAt));
       t = upAt + unitMs; // intra-character gap (1 unit)
     }
     t += 2 * unitMs; // inter-character gap = 3 units total (1 already added)
@@ -31315,7 +31343,9 @@ function sendCwTextViaDtrKey(text, wpm, dtrPins, opts) {
   // Final safety pulse: force key-up after total duration. Belt-and-suspenders
   // in case the last setKey(false) somehow didn't land (port blip, etc.).
   if (_cwStuckKeyWatchdog) { clearTimeout(_cwStuckKeyWatchdog); _cwStuckKeyWatchdog = null; }
-  _cwDtrEndTimer = setTimeout(() => {
+  // In the same queue as the edges, so after a stall it still comes after the
+  // last of them. The watchdog below is the ordinary timer behind both.
+  _cwDtrEndTimer = setPreciseTimeout(() => {
     const ok = setKey(false);
     _cwDtrEndTimer = null;
     // Clean key-up landed → stand the watchdog down. If the write FAILED (port
@@ -32576,7 +32606,8 @@ function connectRemote() {
       if (!(settings && settings.activeProfile) && activeCall && fs.existsSync(profileDir(activeCall))) {
         try {
           const pPath = profileSettingsPath(activeCall);
-          const pSettings = _readJsonSafe(pPath, {});
+          const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
+          if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
           pSettings.pairedDevices = byProfile[activeCall] || [];
           _writeJsonAtomic(pPath, pSettings);
         } catch (err) {
@@ -32589,7 +32620,8 @@ function connectRemote() {
         if (call && call !== activeCall && fs.existsSync(profileDir(call))) {
           try {
             const pPath = profileSettingsPath(call);
-            const pSettings = _readJsonSafe(pPath, {});
+            const pSettings = _readJsonSafe(pPath, fs.existsSync(pPath) ? null : {});
+            if (!pSettings) throw new Error('its settings file could not be read; not replaced'); // #1413
             pSettings.pairedDevices = devices;
             _writeJsonAtomic(pPath, pSettings);
           } catch (err) {
@@ -32750,6 +32782,18 @@ function connectRemote() {
 
   remoteServer.on('ptt', ({ state }) => {
     const _pttT0 = Date.now(); // → ptt-applied latency reply below
+    // #1414: the radio's sound device is missing, so the voice has no way to the
+    // radio: never key for it (FT8 and voice macros refuse the same way). CW
+    // carries no audio; a remote shack has its own audio.
+    if (state && _echoTxOutputBlocked && !isRemoteMode() && !/^CW/i.test(String(_currentMode || ''))) {
+      const why = 'PTT refused: the radio\'s sound device is missing, so your voice would not reach the radio. Check its USB cable. If that does not help, pick it again in Settings > Radio, Edit the rig, Audio Devices, TX audio out (to radio), then turn ECHOCAT audio off and on.';
+      sendCatLog(`[PTT] ECHOCAT ${why}`);
+      remoteServer.forcePttRelease(why);
+      try { remoteServer.sendToClient({ type: 'tune-blocked', reason: why }); } catch { /* no phone */ } // the phone shows this one
+      if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: why, warn: true, duration: 12000 });
+      try { remoteServer.sendToClient({ type: 'ptt-applied', state: false, ms: Date.now() - _pttT0 }); } catch { /* ignore */ }
+      return;
+    }
     // One line per press saying whether any microphone audio arrived from the
     // device while the radio was keyed (the bridge's TX peak meter fed the VFO
     // window and the phone, never the log). "PTT works but no modulation" is
@@ -34760,6 +34804,15 @@ function connectRemote() {
     // Route TX to correct slice in multi-slice mode
     const targetEngine = (jtcatManager && sliceId) ? jtcatManager.getEngine(sliceId) : ft8Engine;
     if (!targetEngine) return;
+    // A CQ with no callsign in it. The phone's own parser can still name the
+    // word after CQ ("DX"); never call that on the air. Before the TX slice
+    // moves, and the device that asked is told (#1420).
+    if (data.text && JtcatParser.isCqText(data.text) && !JtcatParser.parseCq(data.text).call) {
+      const why = `Not answering "${data.text}": there is no callsign in it`;
+      sendCatLog('[JTCAT] ' + why);
+      remoteServer.sendToAsker({ type: 'tune-blocked', reason: why }); // not a QSO state: a QSO may be running
+      return;
+    }
     if (jtcatManager && sliceId) { jtcatManager.setTxSlice(sliceId); jtcatManager.requestTx(sliceId); }
     const myCall = remoteJtcatMyCall();
     const myGrid = remoteJtcatMyGrid();
@@ -38077,6 +38130,7 @@ function prewarmRemoteAudioWindow() {
   remoteAudioWin.on('closed', () => {
     if (tciRig && tciRigTarget()) tciRig.stopVoiceTx('ECHOCAT audio window closed');
     remoteAudioWin = null;
+    _echoTxOutputBlocked = false;
     _remoteAudioWinLoaded = false;
     _remoteAudioPendingStart = false;
     _remoteAudioWinShown = false;
@@ -38572,6 +38626,7 @@ function processPotaSpots(raw) {
       // Set only when the park lies in another DXCC entity than the call.
       parkEntity,
       comments: s.comments || '',
+      spotter: s.spotter || '', // #1418: the Spotter column
       count: typeof s.count === 'number' ? s.count : null,
       wpm: (() => { const m = (s.comments || '').match(/(\d+)\s*WPM/i); return m ? parseInt(m[1], 10) : null; })(),
     };
@@ -38737,6 +38792,7 @@ function processWwffSpots(raw) {
       band: freqToBand(freqMHz),
       spotTime,
       continent,
+      spotter: s.spotter || '', // #1418
     };
   });
   // Dedupe: keep latest spot per callsign+band (allows multi-band activations)
@@ -39808,6 +39864,28 @@ function repairQsoLogMhzFreqs(logPath) {
 }
 
 // --- Worked QSOs tracking ---
+// The worked list changed (a write, edit, delete, import or sync): the main
+// window gets the list, the JTCAT window today's count from the same list.
+let workedQsosKnown = false;
+function publishWorkedQsos() {
+  workedQsosKnown = true;
+  if (win && !win.isDestroyed()) win.webContents.send('worked-qsos', [...workedQsos.entries()]);
+  sendJtcatToday();
+}
+
+// The JTCAT window's TODAY counter (#1421): the main window's number and its
+// switch. Runs again one second after 0000z while the window is open.
+let _jtcatTodayTimer = null;
+function sendJtcatToday() {
+  if (_jtcatTodayTimer) { clearTimeout(_jtcatTodayTimer); _jtcatTodayTimer = null; }
+  if (!jtcatPopoutWin || jtcatPopoutWin.isDestroyed()) return;
+  const now = Date.now();
+  const day = QsosToday.utcDateKey(now);
+  const show = settings.showQsosToday !== false && workedQsosKnown;
+  jtcatPopoutWin.webContents.send('qsos-today', { show, day, count: show ? QsosToday.countWorked(workedQsos, day) : 0 });
+  _jtcatTodayTimer = setTimeout(sendJtcatToday, QsosToday.msUntilUtcMidnight(now) + 1000);
+}
+
 function loadWorkedQsos() {
   repairQsoLogFieldNames(qsoLogPath());
   repairQsoLogMhzFreqs(qsoLogPath());
@@ -39817,9 +39895,7 @@ function loadWorkedQsos() {
   if (!settings.adifLogPath) return;
   try {
     workedQsos = parseWorkedQsos(settings.adifLogPath);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('worked-qsos', [...workedQsos.entries()]);
-    }
+    publishWorkedQsos();
     // A full-log change (#731): only a 'worked-incremental' client is sent the list again.
     if (remoteServer && remoteServer.running) remoteServer.sendWorkedQsos([...workedQsos.entries()], { fullLogChange: true });
     checkRemoteQsoMilestone();
@@ -47884,7 +47960,9 @@ function bandJumpMode(freqKhz) {
   return sb || undefined;
 }
 
-function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
+// onModeChanged(sentMode, notice): the DATA-mode rule sent another mode than the
+// one picked by hand (RigAudioJack.pickNotice); only a hand pick passes it.
+function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose, onModeChanged } = {}) {
   let freqHz = Math.round(parseFloat(freqKhz) * 1000); // kHz -> Hz
   // An FT8/FT4/FT2 spot names the signal (dial + audio offset): tune the
   // mode's dial when the spot is in its passband (lib/dial-snap.js).
@@ -47997,7 +48075,7 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     if (who !== 'rig') return;
   }
   // A TCI rig (Zeus / Thetis) tunes over its own link.
-  if (tciRigTarget()) { tciRigTune(freqHz, mode); return; }
+  if (tciRigTarget()) { tciRigTune(freqHz, mode, onModeChanged); return; }
 
   // Auto-tune KiwiSDR WebSDR to follow
   if (kiwiActive && kiwiClient && kiwiClient.connected && freqHz > 100000) {
@@ -48252,6 +48330,8 @@ function tuneRadio(freqKhz, mode, brng, { clearXit, origin, purpose } = {}) {
     const t = RigAudioJack.tuneMode(mode, { jack: activeRigAudioJack().jack, useDataMode: settings.jtcatUseDataMode !== false, purpose, freedv: isFreedvMode });
     if (t.mode !== mode) {
       sendCatLog(t.log);
+      // Not for FreeDV / RADE: its own setting picked the carrier above, and USB is right on a microphone jack.
+      if (onModeChanged && !isFreedvMode) onModeChanged(t.mode, RigAudioJack.pickNotice(mode, t.mode, activeRigAudioJack().jack));
       mode = t.mode;
     }
   }
@@ -51965,7 +52045,11 @@ function cloudShackNotice(text, kind) {
     if (!_currentFreqHz) return;
     markUserActive({ operatorTook: 'a mode chosen in the VFO window' }); // #1051: idle ends, no return over this mode
     _lastTuneFreq = 0; // reset rate limiter
-    tuneRadio(_currentFreqHz / 1000, mode);
+    // DIGU or FT8 picked with the DATA-mode setting off goes out as plain USB:
+    // the window says so and names the setting, instead of flipping back silently.
+    tuneRadio(_currentFreqHz / 1000, mode, undefined, {
+      onModeChanged: (sent, message) => { if (message && !_e.sender.isDestroyed()) _e.sender.send('vfo-mode-changed', { mode: sent, message }); },
+    });
   });
   ipcMain.on('vfo-set-filter-width', (_e, hz, mode) => {
     if (isRemoteMode()) {
@@ -52097,6 +52181,7 @@ function cloudShackNotice(text, kind) {
       if (win && !win.isDestroyed()) {
         win.webContents.send('jtcat-popout-status', true);
       }
+      sendJtcatToday();
       // Send current theme
       const themePayload = themeQuery();
       jtcatPopoutWin.webContents.send('jtcat-popout-theme', themePayload);
@@ -58283,6 +58368,7 @@ function cloudShackNotice(text, kind) {
   // exists — registering it here threw "Cannot read properties of null
   // (reading 'on')" whenever ECHOCAT was disabled, aborting every
   // subsequent ipcMain.handle in this block (the v1.5.17 regression).
+  ipcMain.handle('remote-audio-output-id', () => settings.remoteAudioOutput || '');
   ipcMain.handle('echocat-restart-audio', () => restartEchoAudio('desktop'));
 
   // --- Remote Launcher install / uninstall / status ---
@@ -58733,6 +58819,11 @@ function cloudShackNotice(text, kind) {
     if (status.captureLabel) {
       sendCatLog(`[Echo CAT Audio] capturing radio audio from: ${status.captureLabel}`);
     }
+    if (typeof status.txOutputBlocked === 'boolean') {
+      if (_echoTxOutputBlocked && !status.txOutputBlocked) sendCatLog('[Echo CAT Audio] the radio\'s sound device is open: ECHOCAT voice can transmit');
+      _echoTxOutputBlocked = status.txOutputBlocked;
+    }
+    if (status.status === 'stopped') _echoTxOutputBlocked = false;
     if (status.txOutputLabel) {
       sendCatLog(`[Echo CAT Audio] playing the device's microphone to: ${status.txOutputLabel}`);
     }
@@ -59136,6 +59227,7 @@ function cloudShackNotice(text, kind) {
     CwKeyPortRoute.normalizeKeyPortSettings(newSettings); // #1206: a CW Key Port of "none" or "off" is saved as empty
     // The own-power tune answer has one writer too (extAtuRememberOwnPower / -forget).
     if (newSettings) delete newSettings.extAtuOwnPowerOk;
+    if (newSettings && 'showQsosToday' in newSettings) setImmediate(sendJtcatToday); // #1421: one switch, both windows
     // #279 Transmit power for SSTV: watts or null; every device and the SSTV window follow.
     if (newSettings && 'sstvTxPowerW' in newSettings) {
       newSettings.sstvTxPowerW = SstvTxPower.parseWatts(newSettings.sstvTxPowerW);
@@ -59412,6 +59504,7 @@ function cloudShackNotice(text, kind) {
     if (newSettings && 'themeNow' in newSettings) delete newSettings.themeNow; // computed by get-settings, never stored
     const _themeBefore = JSON.stringify(resolveTheme());
     const _actWasActive = !!settings.activationActive;
+    const _entered = settings.activeProfile ? null : ProfileSwitchGuard.enteredKeys(settings, newSettings); // #1413
     settings = { ...settings, ...newSettings };
     activationClockFollow(!_actWasActive && !!settings.activationActive); // #147: a desktop Start starts the activation clock, an End clears it
     if (JSON.stringify(resolveTheme()) !== _themeBefore) broadcastAppTheme();
@@ -59456,7 +59549,7 @@ function cloudShackNotice(text, kind) {
     }
     // The rig's audio devices win over an empty or stale mirror in the blob.
     healRigAudioMirror(settings);
-    saveSettings(settings);
+    saveSettings(settings, _entered);
     launchPing.onSettingsSaved(); // #1073: the Welcome choice is saved; send the held launch ping if allowed
     if (_wasFirstRun && !settings.firstRun) onboardingEvents.track('first-run'); // lib/onboarding-events.js, only if allowed
     // Automatic retry turned off while one waits: it is cancelled now (#425).
@@ -60439,6 +60532,8 @@ function cloudShackNotice(text, kind) {
     if (cat) {
       await restoreIcomNetworkDataMod('serial CAT test');
       cat.disconnect();
+      _rememberCatClose(cat);
+      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
     }
     killRigctld();
 
@@ -60476,6 +60571,8 @@ function cloudShackNotice(text, kind) {
     if (cat) {
       await restoreIcomNetworkDataMod('Icom CI-V test');
       cat.disconnect();
+      _rememberCatClose(cat);
+      await _awaitPendingCatClose(2000); // the radio's own menus are still going out (#1412)
     }
     killRigctld();
 
