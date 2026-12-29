@@ -51786,7 +51786,7 @@ function cloudShackNotice(text, kind) {
       return;
     }
     cwDecodePopoutWin = new BrowserWindow({
-      minWidth: 380, minHeight: 220,
+      minWidth: 380, minHeight: 260,
       width: 480, height: 340, title: 'CW Decoder',
       backgroundColor: getThemeWindowBg(),
       show: false,
@@ -51801,7 +51801,7 @@ function cloudShackNotice(text, kind) {
       },
     });
     const w = cwDecodePopoutWin;
-    rememberWindowPlace(cwDecodePopoutWin, 'cwDecodePopoutBounds', { minWidth: 380, minHeight: 220 });
+    rememberWindowPlace(cwDecodePopoutWin, 'cwDecodePopoutBounds', { minWidth: 380, minHeight: 260 });
     w.show();
     w.setMenuBarVisibility(false);
     cwDecodePopoutWin.loadFile(path.join(__dirname, 'renderer', 'cw-decode-popout.html'), { query: themeQuery() });
@@ -51816,6 +51816,22 @@ function cloudShackNotice(text, kind) {
     w.webContents.on('before-input-event', (_e, input) => {
       if (input.key === 'F12' && input.type === 'keyDown') w.webContents.toggleDevTools();
     });
+  });
+  // Save Clip: the WAV lib/cw-clip.js built in the window, where the operator puts it.
+  ipcMain.handle('cw-decode-save-clip', async (_e, wav) => {
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
+    const { canceled, filePath } = await dialog.showSaveDialog(cwDecodePopoutWin || win, {
+      title: 'Save CW clip',
+      defaultPath: path.join(app.getPath('downloads'), `POTACAT-CW-${stamp}Z.wav`),
+      filters: [{ name: 'WAV audio', extensions: ['wav'] }],
+    });
+    if (canceled || !filePath) return { ok: false, canceled: true };
+    try {
+      fs.writeFileSync(filePath, Buffer.from(wav));
+      return { ok: true, name: path.basename(filePath) };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   });
   // Its macros are the main window's: that window owns the banks and fills in
   // {call}, {PARK} and the rest, so a press here asks it to send.

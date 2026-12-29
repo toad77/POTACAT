@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   onNotice: (cb) => ipcRenderer.on('cw-decode-notice', (_e, message) => cb(message)),
   cwSetWpm: (wpm) => ipcRenderer.send('cw-set-wpm', wpm),
   onCwWpmChanged: (cb) => ipcRenderer.on('cw-wpm-changed', (_e, wpm) => cb(wpm)),
+  saveClip: (wav) => ipcRenderer.invoke('cw-decode-save-clip', wav),
   minimize: () => ipcRenderer.send('cw-decode-popout-minimize'),
   maximize: () => ipcRenderer.send('cw-decode-popout-maximize'),
   close: () => ipcRenderer.send('cw-decode-popout-close'),

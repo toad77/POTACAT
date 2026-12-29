@@ -9,21 +9,24 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg-primary); color: var(--text-primary); }
     body { display: flex; flex-direction: column; }
-    .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex-shrink: 0; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; flex-shrink: 0; }
     .bar button {
-      min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+      min-height: 30px; padding: 0 8px; font-size: 13px; font-weight: 600; cursor: pointer;
       color: var(--text-primary); background: var(--bg-secondary);
       border: 1px solid var(--border-primary); border-radius: 4px;
     }
-    .bar button:hover { background: var(--bg-hover); }
+    .bar button:disabled { opacity: 0.45; cursor: default; }
+    .bar button:hover:enabled { background: var(--bg-hover); }
     .bar button[aria-pressed="true"] { border-color: var(--accent-green); color: var(--accent-green); }
-    #status { flex: 1; min-width: 0; font-size: 13px; color: var(--text-secondary); }
+    #status { flex: 1; min-width: 106px; font-size: 13px; color: var(--text-secondary); }
     #notice { margin: 0 10px 8px; font-size: 13px; color: var(--accent-red); }
+    #notice.ok { color: var(--accent-green); }
     #notice:empty { display: none; }
     #tx { padding: 0 10px 10px; flex-shrink: 0; }
     #tx.hidden { display: none; }
     #tx .bar { padding: 0; }
-    #macros { flex-wrap: wrap; max-height: 104px; overflow-y: auto; }
+    #tx .bar:last-child { flex-wrap: nowrap; }
+    #macros { max-height: 104px; overflow-y: auto; }
     #macros:not(:empty) { margin-bottom: 8px; }
     #line { flex: 1; min-width: 0; height: 30px; padding: 0 8px; font: 15px monospace; text-transform: uppercase;
       color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border-primary); border-radius: 4px; }
@@ -31,7 +34,7 @@
     #cancel { border-color: var(--accent-red); color: var(--accent-red); }
     #wpm { min-width: 22px; text-align: center; font-size: 14px; font-weight: 600; }
     #text {
-      flex: 1; min-height: 0; overflow-y: auto; margin: 0 10px 10px; padding: 8px 10px;
+      flex: 1; min-height: 44px; overflow-y: auto; margin: 0 10px 10px; padding: 8px 10px;
       border: 1px solid var(--border-primary); border-radius: 4px; background: var(--bg-secondary);
       font: 18px/1.45 monospace; white-space: pre-wrap; overflow-wrap: break-word;
       cursor: text; user-select: text;
@@ -50,6 +53,7 @@
   <div class="bar">
     <button type="button" id="listen">Listen</button>
     <span id="status" role="status"></span>
+    <button type="button" id="save" title="Save the last 5 minutes of sound, with the decoded text, as one file" disabled>Save Clip</button>
     <button type="button" id="clear">Clear</button>
     <button type="button" id="show-tx" aria-pressed="true" title="Show or hide the macros">Macros</button>
     <button type="button" id="pin" aria-pressed="true">On top</button>
@@ -68,6 +72,7 @@
     </div>
   </div>
   <script src="../lib/cw-decoder.js"></script>
+  <script src="../lib/cw-clip.js"></script>
   <script src="cw-decode-popout.js"></script>
 </body>
 </html>

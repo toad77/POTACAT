@@ -47,6 +47,7 @@ const TESTS = [
   'test/echocat-connect-diet-test.js',
   'test/cw-decoder-test.js',
   'test/cw-decode-window-test.js',
+  'test/cw-clip-test.js',
   'test/cw-live-watchdog-test.js',
   'test/yaesu-cw-text-test.js',
   'test/cw-key-port-break-in-test.js', // #745: the CW Key Port turns BK-IN on like the CAT text path; no CAT keys as before

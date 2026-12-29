@@ -15,7 +15,11 @@
 
   let session = null; // { stream, ctx } while listening; replaced on every start
 
+  // The last minutes of sound and text, in memory only, for Save Clip.
+  const clip = new window.CwClip.CwClip({ sampleRate: 12000, maxSecs: 300 });
+
   function append(text) {
+    clip.addText(text);
     const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
     out.textContent = (out.textContent + text).slice(-MAX_CHARS);
     if (atEnd) out.scrollTop = out.scrollHeight;
@@ -71,6 +75,8 @@
       });
       node.port.onmessage = (e) => {
         if (session !== mine) return;
+        clip.push(e.data); // first: the text below belongs to this sound
+        $('save').disabled = false;
         decoder.push(e.data);
         status.textContent = decoder.pitch ? `${decoder.pitch} Hz · ${decoder.wpm} WPM` : 'Listening…';
       };
@@ -124,6 +130,13 @@
     localStorage.setItem('cwDecodeMacros', String(on));
   });
 
+  function say(message, ok) {
+    notice.textContent = message;
+    notice.classList.toggle('ok', !!ok);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 6000);
+  }
+
   function send(text) {
     notice.textContent = '';
     window.api.sendCw(text);
@@ -139,10 +152,13 @@
     }));
   });
   window.api.macrosWanted();
-  window.api.onNotice((message) => {
-    notice.textContent = message;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 6000);
+  window.api.onNotice((message) => say(message));
+
+  $('save').addEventListener('click', async () => {
+    const wav = clip.toWav('POTACAT CW Decoder, ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + 'Z. ' + status.textContent);
+    const r = await window.api.saveClip(wav).catch((err) => ({ ok: false, error: err.message }));
+    if (r.ok) say('Saved ' + r.name, true);
+    else if (!r.canceled) say('Could not save the clip: ' + r.error);
   });
 
   $('send').addEventListener('click', () => {
