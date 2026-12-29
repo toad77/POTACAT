@@ -49,6 +49,19 @@ function decode(samples, opts) {
   return { text: text.trim(), decoder: d };
 }
 
+// How many characters differ (edit distance).
+function errors(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0));
+    }
+    prev = row;
+  }
+  return prev[b.length];
+}
+
 const MSG = 'CQ POTA DE K3SBP K3SBP K';
 let failed = 0;
 function check(name, fn) {
@@ -87,6 +100,22 @@ check('a message too short to show its speed prints after a pause', () => {
 check('a slower sender after a long pause', () => {
   const { text } = decode(synth(MSG, { wpm: 28, tail: 7 }).concat(synth('W0MAB DE KF5RKR K', { wpm: 9 })));
   assert.ok(text.endsWith('W0MAB DE KF5RKR K'), JSON.stringify(text));
+});
+// What the FT-991A recordings sounded like: a 15 WPM signal a little above the
+// hiss that comes through the radio's CW filter with it.
+for (const seed of [1, 2, 3]) {
+  check(`weak signal through a CW filter (${seed})`, () => {
+    const want = 'CQ POTA DE K3SBP K3SBP K';
+    const sig = synth(want, { wpm: 15, pitch: 700, level: 0.05 });
+    const hiss = filteredNoise(Math.ceil(sig.length / RATE), 500, seed);
+    const { text } = decode(sig.map((v, i) => v + hiss[i] * 0.3));
+    assert.ok(errors(text, want) <= 3, JSON.stringify(text));
+  });
+}
+check('a noise blip before a slow signal does not set the speed', () => {
+  const blip = synth('E', { wpm: 60, pitch: 700, level: 0.03, tail: 0.3 });
+  const { text } = decode(blip.concat(synth('W0MAB DE K', { wpm: 7, pitch: 700, noise: 0.01 })));
+  assert.ok(text.endsWith('W0MAB DE K'), JSON.stringify(text));
 });
 check('quick shallow fading', () => {
   assert.strictEqual(decode(synth(MSG, { fadeSecs: 2, fadeDepth: 0.67, noise: 0.01 })).text, MSG);
