@@ -14,7 +14,8 @@ function rng(seed) {
   };
 }
 
-function synth(text, { wpm = 20, pitch = 600, noise = 0, level = 0.5, jitter = 0, seed = 1 } = {}) {
+function synth(text, { wpm = 20, pitch = 600, noise = 0, level = 0.5, jitter = 0, seed = 1,
+  charGap = 3, wordGap = 7, fadeSecs = 0, fadeDepth = 0, tail = 1 } = {}) {
   const rand = rng(seed);
   const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
   const dot = 1.2 / wpm;
@@ -23,17 +24,19 @@ function synth(text, { wpm = 20, pitch = 600, noise = 0, level = 0.5, jitter = 0
   for (const word of text.split(' ')) {
     for (const ch of word) {
       for (const el of CODE[ch]) keys.push([true, units(el === '-' ? 3 : 1)], [false, units(1)]);
-      keys[keys.length - 1][1] = units(3);
+      keys[keys.length - 1][1] = units(charGap);
     }
-    keys[keys.length - 1][1] = units(7);
+    keys[keys.length - 1][1] = units(wordGap);
   }
-  keys.push([false, 1]);
+  keys.push([false, tail]);
   const out = [];
   let env = 0;
   for (const [down, secs] of keys) {
     for (let i = 0; i < Math.round(secs * RATE); i++) {
       env += ((down ? 1 : 0) - env) * (1 / (RATE * 0.003)); // soft keying edges
-      out.push(env * level * Math.sin(2 * Math.PI * pitch * out.length / RATE) + noise * gauss());
+      // fadeDepth 0.9: the signal swings between full and a tenth.
+      const fade = fadeSecs ? 1 - fadeDepth / 2 + fadeDepth / 2 * Math.cos(2 * Math.PI * out.length / RATE / fadeSecs) : 1;
+      out.push(env * level * fade * Math.sin(2 * Math.PI * pitch * out.length / RATE) + noise * gauss());
     }
   }
   return out;
@@ -72,6 +75,32 @@ check('weak signal in heavy noise still prints', () => {
   const { text } = decode(synth(MSG, { wpm: 20, noise: 0.7 }));
   assert.ok(text.includes('K3SBP'), JSON.stringify(text));
 });
+// The first characters are held until the speed is known, so none are lost.
+for (const wpm of [6, 8, 14, 30, 40]) {
+  check(`first characters at ${wpm} WPM`, () => {
+    assert.strictEqual(decode(synth('CQ DE K3SBP K', { wpm })).text, 'CQ DE K3SBP K');
+  });
+}
+check('a message too short to show its speed prints after a pause', () => {
+  assert.strictEqual(decode(synth('E E', { tail: 3 })).text, 'E E');
+});
+check('a slower sender after a long pause', () => {
+  const { text } = decode(synth(MSG, { wpm: 28, tail: 7 }).concat(synth('W0MAB DE KF5RKR K', { wpm: 9 })));
+  assert.ok(text.endsWith('W0MAB DE KF5RKR K'), JSON.stringify(text));
+});
+check('quick shallow fading', () => {
+  assert.strictEqual(decode(synth(MSG, { fadeSecs: 2, fadeDepth: 0.67, noise: 0.01 })).text, MSG);
+});
+check('slow deep fading', () => {
+  assert.strictEqual(decode(synth(MSG, { fadeSecs: 5, fadeDepth: 0.9, noise: 0.01 })).text, MSG);
+});
+for (const [name, charGap, wordGap] of [['stretched', 6, 14], ['squeezed', 2.5, 4.5]]) {
+  check(`${name} spacing`, () => {
+    const { text } = decode(synth(MSG + ' UR 599 IN PA TNX 73', { charGap, wordGap }));
+    // The first words may be spent learning the spacing.
+    assert.ok(text.endsWith('K3SBP K UR 599 IN PA TNX 73'), JSON.stringify(text));
+  });
+}
 check('quiet audio', () => {
   const { text } = decode(synth(MSG, { wpm: 20, level: 0.02, noise: 0.002 }));
   assert.ok(text.includes('K3SBP K3SBP K'), JSON.stringify(text));
