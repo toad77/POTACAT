@@ -112,6 +112,19 @@ for (const seed of [1, 2, 3]) {
     assert.ok(errors(text, want) <= 3, JSON.stringify(text));
   });
 }
+// Waiting on a quiet frequency: hiss looks like very fast sending, and the
+// first words were lost while the speed came back.
+for (const seed of [1, 2, 3]) {
+  check(`a call after 20 s of hiss (${seed})`, () => {
+    const want = 'CQ POTA DE K3SBP K3SBP K';
+    const sig = synth(want, { wpm: 16, pitch: 700, level: 0.05, tail: 3 });
+    const lead = 20 * RATE;
+    const all = filteredNoise(Math.ceil(sig.length / RATE) + 21, 300, seed).map((v) => v * 0.2);
+    sig.forEach((v, i) => { all[lead + i] += v; });
+    const { text } = decode(all);
+    assert.ok(errors(text, want) <= 2, JSON.stringify(text));
+  });
+}
 check('a noise blip before a slow signal does not set the speed', () => {
   const blip = synth('E', { wpm: 60, pitch: 700, level: 0.03, tail: 0.3 });
   const { text } = decode(blip.concat(synth('W0MAB DE K', { wpm: 7, pitch: 700, noise: 0.01 })));
