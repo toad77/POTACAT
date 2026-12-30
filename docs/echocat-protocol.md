@@ -1207,6 +1207,29 @@ page again with a clearing `Set-Cookie`. Tunnel-sourced POSTs to
 `cf-connecting-ip` (`FailureRateLimiter`, same tiers as the cloud's
 `rateLimitPasses`).
 
+#### Local Guest Pass (no POTACAT Cloud)
+
+A pass the shack makes and checks itself (lib/local-pass.js), for a station
+reached through its owner's reverse proxy, VPN or home network. No message
+changes: `auth-mode: cookie`, `auth-ok.passSession`, `pass-state` and
+`pass-ended` are the ones a Cloud pass has, and lib/pass-enforcement.js
+applies the same limits.
+
+- The code is `local-xxxxxx-xxxxxx` (letters). It is never sent to Cloud.
+- The link is `https://<shack>/#pass=<code>.<64 hex>`. There is no redeem
+  step. The page posts the fragment to `POST /api/pass-gate` (above) and gets
+  the same `__Host-echocat_pass` cookie. A 404 may carry `reason`
+  (`expired`, `cancelled`, `not_started`) and `at`.
+- The cookie is honoured with or without the Cloud Tunnel, ahead of the
+  password and of local trust, so a browser holding a guest's pass is never
+  signed in as the owner. Any other cookie away from the tunnel is ignored.
+- Making a pass needs "Require a password" on. Once a station has made one, a
+  request that carries a reverse proxy's forwarding headers always needs a
+  credential, even if the password is later turned off.
+- The guest's contacts go to `guest-logs/guest-pass-<code>-<call>.adi` in
+  POTACAT's data folder, never to the owner's log or to Cloud.
+- Browser only: the ECHOCAT app redeems passes with Cloud.
+
 #### Pairing QR payload
 
 The desktop emits a `potacat://pair?<params>` URL encoded into a QR code

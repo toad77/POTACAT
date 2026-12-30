@@ -299,6 +299,11 @@ contextBridge.exposeInMainWorld('api', {
   passesIssue: (body) => ipcRenderer.invoke('passes-issue', body),
   passesList: () => ipcRenderer.invoke('passes-list'),
   passesRevoke: (code) => ipcRenderer.invoke('passes-revoke', code),
+  // Passes made on this computer, no Cloud (lib/local-pass.js)
+  localPassIssue: (body, address) => ipcRenderer.invoke('local-pass-issue', body, address),
+  localPassList: () => ipcRenderer.invoke('local-pass-list'),
+  localPassRevoke: (code) => ipcRenderer.invoke('local-pass-revoke', code),
+  localPassShowLog: (code) => ipcRenderer.invoke('local-pass-show-log', code),
   passesQrPng: (text) => ipcRenderer.invoke('passes-qr-png', text),
   apiKeysList: () => ipcRenderer.invoke('api-keys-list'),
   apiKeysCreate: (body) => ipcRenderer.invoke('api-keys-create', body),

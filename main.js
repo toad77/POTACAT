@@ -580,6 +580,8 @@ const { buildAdifFields, buildAdifRecord, sqliteQsoToAdifFields, ADIF_HEADER, ad
 const LogExportChoice = require('./lib/log-export-choice');
 const { adifAppMode, adifModeSubmode, adifExportRecord } = require('./lib/adif-mode');
 const { PassQsoOutbox } = require('./lib/pass-qso-outbox');
+const { LocalPasses, cleanAddress: cleanPassAddress } = require('./lib/local-pass'); // Guest Passes made here, without Cloud
+const { extractGuestPassCode, isLocalPassCode } = require('./lib/guest-pass');
 const { ClublogOutbox } = require('./lib/clublog-outbox');
 const QsoLog = require('./lib/qso-log');
 const LogbookEdit = require('./lib/logbook-edit'); // Logbook edit/delete act only on the record the operator chose (#988)
@@ -860,6 +862,7 @@ let _echocatServerState = null;
 let potaSync = null; // lib/pota-sync.js instance — created lazily on first access
 // --- POTACAT Cloud (CF tunnel) — initialized in app.whenReady, after cloudIpc ---
 let cloudTunnel = null;
+let localPasses = null; // passes made on this computer (lib/local-pass.js)
 let passEnforcement = null;
 let cloudTray = null;
 
@@ -983,6 +986,7 @@ const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json');
 const PROFILES_DIR = path.join(app.getPath('userData'), 'profiles');
 const PROFILES_ARCHIVE_DIR = path.join(PROFILES_DIR, '_archived');
 const GLOBAL_KEYS = new Set([
+  'localPassAddress',  // the address guests open for a pass made here (Share My Rig, no Cloud)
   'echocatAppConnected', // an owner's ECHOCAT phone/tablet app has connected: Settings hides the app badges
   'launcherViaCloud',  // Remote Launcher: restart from anywhere through the Cloud Tunnel (default on)
   'activeProfile',     // pointer to current operator
@@ -2527,6 +2531,7 @@ const radioFreeNotifier = require('./lib/pass-radio-free-notify').createRadioFre
   getRequest: () => (cloudIpc && cloudIpc.currentOwnerId() ? (m, p, b) => cloudIpc.getCloudSync()._authedRequest(m, p, b) : null),
 });
 function onOwnerIdleOffered(session) {
+  if (session && isLocalPassCode(session.code)) return; // made here: Cloud has nobody to notify
   radioFreeNotifier.notify(session)
     .then((r) => sendCatLog(require('./lib/pass-radio-free-notify').describeOutcome(r)))
     .catch(() => { /* never in the way of the radio */ });
@@ -20042,7 +20047,8 @@ function passGuestLogContact(qsoData, ctx, canReceive, origin) {
     qsoData.stationLicensee = String(settings.myCallsign || '').toUpperCase();
   }
   if (!qsoData.uuid || !QsoLog.isValidUuid(qsoData.uuid)) qsoData.uuid = require('crypto').randomUUID();
-  const uuid = passQsoOutbox.add({
+  const local = isLocalPassCode(ctx.passSession.code);
+  const uuid = local ? passQsoSaveLocal(ctx, qsoData) : passQsoOutbox.add({
     code: ctx.passSession.code,
     token: ctx.passSession.sessionId,
     call: qsoData.operator || qsoData.stationCallsign || '',
@@ -20050,31 +20056,35 @@ function passGuestLogContact(qsoData, ctx, canReceive, origin) {
   });
   if (!uuid) {
     try { remoteServer.sendLogError(qsoData, { reason: 'forward-failed' }); } catch {}
-    sendCatLog(`[pass] guest contact ${qsoData.callsign || '?'} NOT queued (no pass session)`);
+    sendCatLog(`[pass] guest contact ${qsoData.callsign || '?'} NOT ${local ? 'saved' : 'queued (no pass session)'}`);
     return { success: false, error: 'forward_failed' };
   }
   if (canReceive) {
     try { remoteServer.sendToActor({ type: 'qso-attributed', qso: qsoData }); } catch {}
   }
-  sendCatLog(`[pass] ${origin} contact ${qsoData.callsign || '?'} queued for ${qsoData.operator || 'the guest'}'s logbook${canReceive ? ' and forwarded to their device' : ''}`);
+  sendCatLog(`[pass] ${origin} contact ${qsoData.callsign || '?'} ${local ? 'saved in' : 'queued for'} ${qsoData.operator || 'the guest'}'s ${local ? 'guest log file' : 'logbook'}${canReceive ? ' and forwarded to their device' : ''}`);
   return { success: true, forwarded: true, guestLogbook: true };
+}
+// A pass made here has no Cloud logbook behind it: the contact goes to the
+// guest's own file on this computer, for the owner to send on. The uuid, or
+// '' when it could not be written.
+function passQsoSaveLocal(ctx, qsoData) {
+  try {
+    passQsoAppendFile({ code: ctx.passSession.code, call: passEnforcement.getSessionStatus().guestCallsign, fields: buildAdifFields(qsoData) });
+    return qsoData.uuid;
+  } catch (err) {
+    sendCatLog(`[pass] could not write the guest's log file: ${err && err.message || err}`);
+    return '';
+  }
 }
 // Contacts the cloud will never take (the session closed more than a day
 // ago, or a week of failures): written to a file under userData for the
 // owner to pass on, and said once on screen. Never into the owner's log.
 function passQsoWriteUndelivered({ entries, reason }) {
   if (!entries || !entries.length) return;
-  const dir = path.join(app.getPath('userData'), 'guest-logs');
-  const files = new Set();
+  const files = new Set(); // under userData/'guest-logs'
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    for (const e of entries) {
-      const who = String(e.call || 'guest').replace(/[^A-Z0-9]/gi, '_');
-      const file = path.join(dir, `guest-pass-${String(e.code).replace(/[^a-z0-9]/gi, '')}-${who}.adi`);
-      if (!fs.existsSync(file)) fs.writeFileSync(file, ADIF_HEADER, 'utf-8');
-      fs.appendFileSync(file, buildAdifRecordFromFields(e.fields) + '\n', 'utf-8');
-      files.add(file);
-    }
+    for (const e of entries) files.add(passQsoAppendFile(e));
   } catch (err) {
     sendCatLog(`[pass] could not write undelivered guest contacts: ${err && err.message || err}`);
     return;
@@ -20083,6 +20093,18 @@ function passQsoWriteUndelivered({ entries, reason }) {
   const msg = `${n} Guest Pass contact${n === 1 ? '' : 's'} could not reach the guest's logbook (${reason}). Saved in ${[...files].map((f) => path.basename(f)).join(', ')} under the guest-logs folder in POTACAT's data folder: please pass ${n === 1 ? 'it' : 'them'} on.`;
   sendCatLog(`[pass] ${msg}`);
   if (win && !win.isDestroyed()) win.webContents.send('app-notice', { message: msg, warn: true, duration: 20000 });
+}
+function passQsoFilePath(code, call) {
+  const who = String(call || 'guest').replace(/[^A-Z0-9]/gi, '_');
+  return path.join(app.getPath('userData'), 'guest-logs', `guest-pass-${String(code).replace(/[^a-z0-9]/gi, '')}-${who}.adi`);
+}
+/** Append one guest contact to that guest's file; throws when it cannot. */
+function passQsoAppendFile(e) {
+  const file = passQsoFilePath(e.code, e.call);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (!fs.existsSync(file)) fs.writeFileSync(file, ADIF_HEADER, 'utf-8');
+  fs.appendFileSync(file, buildAdifRecordFromFields(e.fields) + '\n', 'utf-8');
+  return file;
 }
 function buildAdifRecordFromFields(fields) {
   return Object.entries(fields || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => adifField(k, v)).join(' ') + ' <EOR>';
@@ -48741,8 +48763,6 @@ async function redeemPairLinkUrl(rawUrl) {
 // Redeem mints a 64-hex session id + the owner's tunnel host; RemoteClient
 // then auths with {mode:'pass', passCode, sessionId}. K3SBP 2026-06-11.
 
-const { extractGuestPassCode } = require('./lib/guest-pass');
-
 /**
  * Redeem a Guest Pass against the cloud and switch this desktop into
  * remote-client mode on the owner's shack. Authed /redeem when signed in to
@@ -48752,6 +48772,7 @@ const { extractGuestPassCode } = require('./lib/guest-pass');
  */
 async function redeemGuestPass(rawInput) {
   const code = extractGuestPassCode(rawInput);
+  if (isLocalPassCode(code) || /#pass=local-/i.test(String(rawInput || ''))) return { ok: false, error: 'This Guest Pass opens in a web browser. Paste its link into your browser.' };
   if (!code) return { ok: false, error: 'Not a recognizable Guest Pass code or link' };
 
   const post = async (path, bearer) => {
@@ -50120,8 +50141,10 @@ function cloudShackNotice(text, kind) {
   try {
     initPassQsoOutbox();
     try { initClublogOutbox(); } catch (e) { sendCatLog(`[ClubLog] upload queue not started: ${e.message}`); }
+    localPasses = new LocalPasses({ file: path.join(app.getPath('userData'), 'local-passes.json'), log: sendCatLog });
     passEnforcement = new PassEnforcement({
       log: (msg) => sendCatLog(msg),
+      localLookup: (code) => localPasses.lookup(code),
       // Whether the connected radio reports its RF power (capability table +
       // a live link). Was `() => true` until 2026-11-03, which made the
       // concept doc's "no CAT-readable power → no TX" a dead letter; the
@@ -50184,10 +50207,17 @@ function cloudShackNotice(text, kind) {
       // a profile-less answer; rate limit / Cloud down / network -> throws
       // pass_check_failed, which the guest sees as "trying again", never
       // as a revoked pass.
-      rs.setPassValidator(_passValidator || (_passValidator = require('./lib/pass-validate').createPassValidator({
-        fetch: (...a) => fetch(...a),
-        log: sendCatLog,
-      })));
+      rs.setPassValidator((code, token) => {
+        if (isLocalPassCode(code)) return localPasses.validate(code, token); // made here: Cloud never hears of it
+        if (!_passValidator) {
+          _passValidator = require('./lib/pass-validate').createPassValidator({
+            fetch: (...a) => fetch(...a),
+            log: sendCatLog,
+          });
+        }
+        return _passValidator(code, token);
+      });
+      if (rs.setLocalPasses) rs.setLocalPasses(localPasses);
       // Grace timer: when the last pass-authed client drops, give the
       // guest 60s to reconnect (WS blip, app relaunch) before ending
       // the enforcement session. Without this the session lingered for
@@ -50300,6 +50330,42 @@ function cloudShackNotice(text, kind) {
     } catch (err) {
       return { error: err.message || String(err) };
     }
+  });
+
+  // Passes made on this computer, without Cloud (lib/local-pass.js).
+  ipcMain.handle('local-pass-issue', (_evt, body, address) => {
+    if (!localPasses) return { error: 'Guest Passes are not ready. Restart POTACAT.' };
+    // Without a password anyone at the guest's address is let in as the owner.
+    if (settings.remoteRequireToken !== true || !settings.remoteToken) {
+      return { error: 'Turn on "Require a password" in Settings > ECHOCAT first. Without it, anyone who opens your address controls the radio as you.' };
+    }
+    try {
+      const res = localPasses.issue(body, { address, ownerCall: settings.myCallsign });
+      if (!res.error) {
+        const origin = cleanPassAddress(address);
+        if (settings.localPassAddress !== origin) { settings.localPassAddress = origin; saveSettings(settings); }
+        sendCatLog(`[pass] Local Guest Pass made for ${res.guest_callsign}: ${res.privilege_class}, ${res.max_power_w} W, until ${res.expires_at}`);
+      }
+      return res;
+    } catch (err) { return { error: 'Could not save the pass: ' + (err && err.message || err) }; }
+  });
+  ipcMain.handle('local-pass-list', () => ({
+    address: settings.localPassAddress || '',
+    passes: localPasses ? localPasses.list().map((p) => ({ ...p, has_log: fs.existsSync(passQsoFilePath(p.code, p.guest_callsign)) })) : [],
+  }));
+  ipcMain.handle('local-pass-revoke', (_evt, code) => {
+    if (!localPasses) return { error: 'Guest Passes are not ready. Restart POTACAT.' };
+    let res;
+    try { res = localPasses.revoke(code); } catch (err) { return { error: String(err && err.message || err) }; }
+    if (res.revoked && passEnforcement.endPassIfCode(code, 'revoked')) sendCatLog('[pass] Cancelled by the owner: the live Guest Pass session ended');
+    return res;
+  });
+  ipcMain.handle('local-pass-show-log', (_evt, code) => {
+    const p = localPasses && localPasses.list().find((x) => x.code === code);
+    const file = p && passQsoFilePath(p.code, p.guest_callsign);
+    if (!file || !fs.existsSync(file)) return { error: 'No contacts logged on this pass.' };
+    require('electron').shell.showItemInFolder(file);
+    return { ok: true };
   });
 
   // The desktop banner's Take over / Give it back (the operator at the radio

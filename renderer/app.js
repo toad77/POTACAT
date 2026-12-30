@@ -8331,6 +8331,7 @@ function _shareRigOpen() {
   if (!dlg) return;
   // Reset to form view, pre-fill callsigns from current settings.
   _shareRigShowFormView();
+  _shareRigInitVia();
   _shareRigUpdateClassDetail();
   _shareRigUpdateSignedOut();
   _shareRigUpdateReachNotice();
@@ -8339,6 +8340,33 @@ function _shareRigOpen() {
   _shareRigLiveRefresh();
   if (typeof dlg.showModal === 'function') dlg.showModal();
 }
+
+// ─── How will your guest reach you? (lib/local-pass.js) ──────────────
+// 'cloud', or 'local': a pass made and checked on this computer. Opens on
+// 'local' once this station has made one.
+function _shareRigVia() {
+  const checked = document.querySelector('input[name="share-rig-via"]:checked');
+  return checked && checked.value === 'local' ? 'local' : 'cloud';
+}
+function _shareRigShowVia() {
+  const dlg = document.getElementById('share-rig-dialog');
+  const local = _shareRigVia() === 'local';
+  document.getElementById('share-rig-local-box').classList.toggle('hidden', !local);
+  dlg.querySelectorAll('.share-rig-cloud-only').forEach((el) => el.classList.toggle('hidden', local));
+  dlg.querySelectorAll('.share-rig-local-only').forEach((el) => el.classList.toggle('hidden', !local));
+  document.getElementById('share-rig-status').textContent = '';
+  _shareRigUpdateSignedOut();
+  _shareRigUpdateReachNotice();
+}
+async function _shareRigInitVia() {
+  let address = '';
+  try { address = (await window.api.localPassList()).address || ''; } catch {}
+  document.getElementById('share-rig-address').value = address;
+  const radio = document.querySelector('input[name="share-rig-via"][value="' + (address ? 'local' : 'cloud') + '"]');
+  if (radio) radio.checked = true;
+  _shareRigShowVia();
+}
+const _shareRigIsLocalCode = (code) => /^local-/.test(String(code || ''));
 
 // ─── When? section helpers (mig 013 — Guest Pass scheduling) ──────────
 //
@@ -8402,7 +8430,7 @@ async function _shareRigUpdateSignedOut() {
   if (!box || !window.api.cloudSessionGet) return;
   let st = null;
   try { st = await window.api.cloudSessionGet(); } catch {}
-  const text = st && !st.loggedIn ? (st.guestPassNotice || '') : '';
+  const text = _shareRigVia() !== 'local' && st && !st.loggedIn ? (st.guestPassNotice || '') : '';
   box.textContent = text;
   box.classList.toggle('hidden', !text);
 }
@@ -8435,6 +8463,9 @@ async function _shareRigUpdateReachNotice() {
       }
     } catch {}
   }
+
+  // The guest comes by the owner's own address: none of the below applies.
+  if (_shareRigVia() === 'local') { box.classList.add('hidden'); return; }
 
   // The notice is ALWAYS shown — Casey 2026-06-04. Sharing has a
   // network-reach precondition that's invisible to users until they
@@ -8564,7 +8595,11 @@ async function _shareRigIssue() {
   btn.disabled = true;
   status.textContent = 'Generating…';
   try {
-    const res = await window.api.passesIssue(body);
+    const local = _shareRigVia() === 'local';
+    const res = local
+      ? await window.api.localPassIssue(body, document.getElementById('share-rig-address').value)
+      : await window.api.passesIssue(body);
+    if (local && res && res.error) { status.textContent = res.error; return; }
     if (!res || res.error) {
       const errMap = {
         // The 403 body carries the server's own sentence (why access is
@@ -8590,7 +8625,9 @@ async function _shareRigIssue() {
     // choice via the checkbox, and we want it loud at result time.
     const introEl = document.getElementById('share-rig-result-intro');
     if (introEl) {
-      introEl.innerHTML = res.allow_anonymous
+      introEl.innerHTML = local
+        ? 'Pass made. Send this link to your friend privately: <b>whoever has it can use your radio</b> as this callsign. They open it in a browser. <b>Copy it now; it is not shown again.</b>'
+        : res.allow_anonymous
         ? 'Pass generated. Send the link below to your friend. They can open it in the ECHOCAT app or in any browser, and <b>redeem without signing in to POTACAT Cloud</b> — perfect for one-off guests.'
         : 'Pass generated. Send the link below to your friend. They can open it in the ECHOCAT app or in any browser; they\'ll need a free POTACAT Cloud account (sign-up is one click).';
     }
@@ -8618,6 +8655,8 @@ async function _shareRigIssue() {
     // Stash the active code on the Cancel pass button so the handler knows
     // which pass to kill without round-tripping.
     document.getElementById('share-rig-revoke').dataset.code = res.code || '';
+    // The code alone opens nothing on a local pass: the link is the pass.
+    document.getElementById('share-rig-copy-code').classList.toggle('hidden', local);
     _shareRigRefreshList();
   } catch (err) {
     status.textContent = 'Error: ' + (err.message || err);
@@ -8643,7 +8682,7 @@ function _shareRigRevoke() {
 // pass in this dialog confirms inside the page, never with a browser dialog.
 async function _shareRigCancelPass(code) {
   try {
-    const r = await window.api.passesRevoke(code);
+    const r = _shareRigIsLocalCode(code) ? await window.api.localPassRevoke(code) : await window.api.passesRevoke(code);
     if (r && r.error) return { ok: false, error: 'Could not cancel the pass: ' + r.error };
     return { ok: true };
   } catch (err) {
@@ -8793,12 +8832,14 @@ async function _shareRigRefreshList() {
   if (!ul) return;
   ul.innerHTML = '<li class="share-rig-list-empty">Loading…</li>';
   try {
+    let mine = [];
+    try { mine = (await window.api.localPassList()).passes || []; } catch {}
     const res = await window.api.passesList();
-    if (res && res.error) {
+    if (res && res.error && !mine.length) {
       ul.innerHTML = '<li class="share-rig-list-empty">Could not load passes: ' + _esc(res.error) + '</li>';
       return;
     }
-    const passes = (res && res.passes) || [];
+    const passes = mine.concat((res && res.passes) || []);
     if (!passes.length) {
       ul.innerHTML = '<li class="share-rig-list-empty">No passes issued yet.</li>';
       return;
@@ -8823,7 +8864,10 @@ async function _shareRigRefreshList() {
       // Active and scheduled passes can both be cancelled + their link
       // copied. Expired/cancelled can't.
       const canActOn = (st === 'active' || st === 'scheduled');
-      const copyBtn = canActOn
+      // A local pass's link holds its secret, which is not kept here.
+      const copyBtn = p.local
+        ? (p.has_log ? '<button type="button" class="lst-copy" data-act="lst-show-log" data-code="' + _esc(p.code) + '" title="Show the file with the contacts your guest logged">Guest\'s log</button>' : '')
+        : canActOn
         ? '<button type="button" class="lst-copy" data-act="lst-copy-link" data-code="' + _esc(p.code) + '" title="Copy share link to clipboard">Copy link</button>'
         : '';
       const revokeBtn = canActOn
@@ -8836,10 +8880,10 @@ async function _shareRigRefreshList() {
       // glance. NO 4-word code in the list — that's the share secret.
       const stationCall = (p.station_callsign || '').trim();
       const opCall = (p.operator_callsign || '').trim();
-      const callTxt = (stationCall && opCall)
+      const callTxt = (stationCall && opCall && stationCall !== opCall)
         ? (stationCall + ' → ' + opCall)
         : (stationCall || opCall || '—');
-      const anonTag = p.allow_anonymous ? ' · anonymous OK' : '';
+      const anonTag = p.local ? ' · no Cloud' : (p.allow_anonymous ? ' · anonymous OK' : '');
       const metaTxt = (st === 'scheduled' && startsAtMs)
         ? (cls + ' · ' + watts + 'W' + anonTag + ' · starts ' + new Date(startsAtMs).toLocaleString())
         : (cls + ' · ' + watts + 'W' + anonTag + ' · expires ' + expires);
@@ -8870,7 +8914,10 @@ function _esc(s) {
   // When? radio — swap the sub-form between "Starts now" duration and
   // "Schedule for later" datetime pickers. Wired here so opening +
   // closing the dialog doesn't bind multiple times.
-  const whenRow = dlg.querySelector('.share-rig-when-mode');
+  const viaRow = document.getElementById('share-rig-via-mode');
+  if (viaRow) viaRow.addEventListener('change', _shareRigShowVia);
+
+  const whenRow = dlg.querySelector('.share-rig-when-mode:not(#share-rig-via-mode)');
   if (whenRow) whenRow.addEventListener('change', () => {
     _shareRigSwapWhenMode(_shareRigSelectedWhen());
   });
@@ -8964,9 +9011,13 @@ function _esc(s) {
     const code = document.getElementById('share-rig-result-code').textContent;
     const expires = document.getElementById('share-rig-result-expires').textContent;
     const priv = document.getElementById('share-rig-result-priv').textContent;
-    const subject = encodeURIComponent('You can use my rig: ' + code);
-    const body = encodeURIComponent(
-      "Hey,\n\nYou're cleared to operate my rig until " + expires + ".\n\n"
+    const subject = encodeURIComponent('You can use my rig' + (_shareRigIsLocalCode(code) ? '' : ': ' + code));
+    const local = _shareRigIsLocalCode(code);
+    const body = encodeURIComponent(local
+      ? "Hey,\n\nYou're cleared to operate my rig until " + expires + ".\n\n"
+        + 'Open this link in a web browser. It is only for you:\n' + url + "\n\n"
+        + 'Privileges: ' + priv
+      : "Hey,\n\nYou're cleared to operate my rig until " + expires + ".\n\n"
       + 'Open this link in POTACAT to connect:\n' + url + "\n\n"
       + 'Pass code: ' + code + "\n"
       + 'Privileges: ' + priv + "\n\n"
@@ -9002,6 +9053,9 @@ function _esc(s) {
       setTimeout(() => { copyBtn.textContent = prev; }, 1400);
       return;
     }
+
+    const logBtn = e.target.closest('[data-act="lst-show-log"]');
+    if (logBtn) { window.api.localPassShowLog(logBtn.dataset.code); return; }
 
     const btn = e.target.closest('[data-act="lst-revoke"]');
     if (!btn) return;

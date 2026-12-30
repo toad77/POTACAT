@@ -203,7 +203,7 @@ function outbox(fetch, opts = {}) {
   });
   await check('undelivered contacts are written under guest-logs and said on screen', async () => {
     const fn = main.slice(main.indexOf('function passQsoWriteUndelivered('), main.indexOf('function buildAdifRecordFromFields('));
-    assert.ok(/'guest-logs'/.test(fn) && /app-notice/.test(fn));
+    assert.ok(/'guest-logs'/.test(fn) && /passQsoAppendFile\(/.test(fn) && /app-notice/.test(fn));
     assert.ok(/passQsoOutbox\.on\('undelivered', passQsoWriteUndelivered\)/.test(main));
   });
 

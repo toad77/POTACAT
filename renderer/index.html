@@ -4831,8 +4831,33 @@
            in privileges, power, and dates. Populated by
            _shareRigUpdateReachNotice() based on cloud-tunnel +
            Tailscale state. -->
+      <div class="share-rig-section">
+        <div class="share-rig-section-title">How will your guest reach you?</div>
+        <div class="share-rig-when-mode" id="share-rig-via-mode">
+          <label class="share-rig-when-option">
+            <input type="radio" name="share-rig-via" value="cloud" checked>
+            <span>
+              <span class="share-rig-when-title">POTACAT Cloud</span>
+              <span class="share-rig-when-sub">Your guest signs in with their own callsign, in the ECHOCAT app or a browser.</span>
+            </span>
+          </label>
+          <label class="share-rig-when-option">
+            <input type="radio" name="share-rig-via" value="local">
+            <span>
+              <span class="share-rig-when-title">My own address, no Cloud</span>
+              <span class="share-rig-when-sub">Your reverse proxy, VPN or home network. This computer makes and checks the pass. Your guest uses a browser.</span>
+            </span>
+          </label>
+        </div>
+        <div id="share-rig-local-box" class="hidden">
+          <div class="share-rig-row">
+            <label>Address your guest opens <input type="text" id="share-rig-address" placeholder="https://radio.example.com" autocomplete="off" spellcheck="false" style="width:260px;"></label>
+          </div>
+          <span class="help-text">Needs "Require a password" on in Settings &rsaquo; ECHOCAT. Your guest never needs that password. If your proxy asks for its own sign-in, let your guest through there too.</span>
+        </div>
+      </div>
       <div id="share-rig-reach-notice" class="share-rig-notice"></div>
-      <p class="share-rig-intro">Lend your radio to another ham for a while. They sign in to POTACAT Cloud with their own callsign and operate as themselves: their call goes on the air and their QSOs go to their logbook, not yours. POTACAT keeps them inside the class, power and modes you allow, and hands the radio back when the time is up.</p>
+      <p class="share-rig-intro share-rig-cloud-only">Lend your radio to another ham for a while. They sign in to POTACAT Cloud with their own callsign and operate as themselves: their call goes on the air and their QSOs go to their logbook, not yours. POTACAT keeps them inside the class, power and modes you allow, and hands the radio back when the time is up.</p>
 
       <div class="share-rig-section">
         <div class="share-rig-section-title">When?</div>
@@ -4916,10 +4941,11 @@
         <div class="share-rig-row">
           <label>Their callsign <input type="text" id="share-rig-for" placeholder="e.g. K3SBP" autocomplete="off" spellcheck="false" maxlength="15" style="width:120px;"></label>
         </div>
-        <span class="help-text">Only this callsign's POTACAT Cloud account can use the pass. While it runs, the radio identifies as this call on every mode (FT8, CW, SSTV, Winlink, JS8) and every contact is logged under it. Your call appears nowhere on the air; the guest's log keeps a private note that the station is yours. Leave blank to let anyone with the link use it under their own account's callsign.</span>
+        <span class="help-text share-rig-local-only hidden">Required. The radio identifies as this call and every contact is logged under it, in a file on this computer for you to send them. Nobody checks the callsign but you, and <b>whoever has the link can use the pass</b>: send it privately.</span>
+        <span class="help-text share-rig-cloud-only">Only this callsign's POTACAT Cloud account can use the pass. While it runs, the radio identifies as this call on every mode (FT8, CW, SSTV, Winlink, JS8) and every contact is logged under it. Your call appears nowhere on the air; the guest's log keeps a private note that the station is yours. Leave blank to let anyone with the link use it under their own account's callsign.</span>
       </div>
 
-      <div class="share-rig-section">
+      <div class="share-rig-section share-rig-cloud-only">
         <div class="share-rig-section-title">Sign-in requirement</div>
         <label class="share-rig-anon-row">
           <input type="checkbox" id="share-rig-allow-anonymous">

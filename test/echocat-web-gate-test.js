@@ -108,6 +108,21 @@ function agree(over, expectedMode, cookieAuth) {
 t('LAN, no token required → serve/none (unchanged)', () => agree({ fromTunnel: false, requireToken: false }, 'none'));
 t('LAN, token required → serve/token (unchanged)', () => agree({ fromTunnel: false, requireToken: true }, 'token'));
 t('tunnel exposed but request from LAN → LAN rules', () => agree({ fromTunnel: false, requireToken: false }, 'none'));
+t('a local pass → serve/cookie with or without a password, WS agrees; never on the tunnel (lib/local-pass.js)', () => {
+  const localPass = { code: 'local-abcdef-ghijkl', sessionId: HEX64 };
+  for (const requireToken of [true, false]) {
+    for (const tunnelExposed of [true, false]) {
+      const o = { tunnelExposed, fromTunnel: false, requireToken, method: 'GET', pathname: '/', localPass };
+      assert.strictEqual(G.decideHttpGate(o).authMode, 'cookie');
+      assert.strictEqual(G.wsAuthModeFor({ ...o, localPass: true }), 'cookie');
+    }
+  }
+  const pub = { tunnelExposed: false, fromTunnel: true, requireToken: false, method: 'GET', pathname: '/', localPass };
+  assert.strictEqual(G.decideHttpGate(pub).action, 'refuse-public');
+  assert.strictEqual(G.wsAuthModeFor({ ...pub, localPass: true }), 'refuse');
+  const tun = { tunnelExposed: true, fromTunnel: true, method: 'GET', pathname: '/', cookies: {}, localPass };
+  assert.strictEqual(G.decideHttpGate(tun).action, 'connect-page');
+});
 t('public IP but not tunnel-exposed, token set → serve/token', () => agree({ tunnelExposed: false, requireToken: true }, 'token'));
 t('public IP but not tunnel-exposed, no token → refused on both halves (2026-11-22)', () => {
   const http = G.decideHttpGate({ tunnelExposed: false, fromTunnel: true, requireToken: false, method: 'GET', pathname: '/' });

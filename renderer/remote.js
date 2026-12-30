@@ -207,6 +207,9 @@
   // code and session id (together, the cookie's value) sat in the address
   // bar, history and any copied link (re-opening a share link, 2026-09-12).
   // Drop it before anything else runs; the credential has done its job.
+  // A pass made on the shack's own computer (lib/local-pass.js) is the one that
+  // still has a job here: away from the Cloud Tunnel there is no connect page.
+  const localPassLink = /^#pass=(local-[a-z]{6}-[a-z]{6})\.([a-f0-9]{64})$/i.exec(location.hash || '');
   if (/^#(pair|pass)=/.test(location.hash || '')) {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   }
@@ -2127,6 +2130,13 @@
           connectScreen.classList.add('hidden');
         } else {
           // Token mode — same defensive re-show as the club branch.
+          // A guest whose pass is over lands here (no connect page off the
+          // Cloud Tunnel): say so above the password box.
+          var endedCopy = WEB_SESSION_ENDED_COPY[new URLSearchParams(location.search).get('notice') || ''];
+          if (endedCopy && !wasKicked) {
+            connectError.textContent = endedCopy + ' To come back, open your Guest Pass link again.';
+            connectError.classList.remove('hidden');
+          }
           connectScreen.classList.remove('hidden');
           mainUI.classList.add('hidden');
           tokenLoginDiv.classList.remove('hidden');
@@ -7015,6 +7025,30 @@
         .catch(function() {})
         .then(go, go);
     } catch { go(); }
+  }
+  // Trade the link's pass for this browser's sign-in, then load the page again
+  // as the guest. Never carries on without it: a guest whose pass is refused
+  // must not end up signed in as something else.
+  function signInWithLocalPass(code, secret) {
+    var refused = function(text) {
+      showWebSessionEnded('link-expired');
+      connectError.textContent = text;
+    };
+    fetch('/api/pass-gate', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passCode: code, sessionId: secret })
+    }).then(function(r) {
+      return r.json().catch(function() { return {}; }).then(function(b) {
+        if (r.ok) { location.replace('/'); return; }
+        var at = b.at ? new Date(b.at) : null;
+        if (b.reason === 'not_started' && at) refused('This Guest Pass starts ' + at.toLocaleString() + '. Open the link again then.');
+        else if (b.reason === 'expired') refused('This Guest Pass has ended. Ask the station owner for a new link.');
+        else if (b.reason === 'cancelled') refused('The station owner cancelled this Guest Pass.');
+        else if (r.status === 404) refused('This Guest Pass link is not valid here. Ask the station owner for a new one.');
+        else refused('The station could not check this Guest Pass (' + r.status + '). Open the link again in a minute.');
+      });
+    }).catch(function() { refused('The station did not answer. Open the link again in a minute.'); });
   }
   var WEB_SESSION_ENDED_COPY = {
     'pass-ended': 'Your Guest Pass session has ended.',
@@ -18012,6 +18046,12 @@ var _paddleHoldTimer = { dit: null, dah: null };
   if (isPopout) {
     bootstrapPopout();
   } else {
-    connect('');
+    // A pass link opened in a tab that already shows this page only changes the
+    // fragment: load the page again so the link is read.
+    window.addEventListener('hashchange', function() {
+      if (/^#pass=local-/i.test(location.hash || '')) location.reload();
+    });
+    if (localPassLink) signInWithLocalPass(localPassLink[1], localPassLink[2]);
+    else connect('');
   }
 })();

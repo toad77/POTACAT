@@ -788,6 +788,7 @@ const TESTS = [
   'test/yaesu-fa-digits-test.js',
   'test/yaesu-audit-ft891-test.js', // Yaesu CAT audit: FT-891 preamp, AGC, PROC, CW text, RTTY
   'test/log-as-test.js',
+  'test/local-pass-test.js', // Guest Passes made here, without Cloud: issue, check, cancel, and never the owner's access
   'test/web-operator-test.js', // ?op=CALL on ECHOCAT Web picks the operator; an unknown one is said out loud
   'test/save-qso-stall-test.js',
   'test/pota-sync-login-test.js',
