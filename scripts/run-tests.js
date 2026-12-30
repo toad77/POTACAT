@@ -788,6 +788,7 @@ const TESTS = [
   'test/yaesu-fa-digits-test.js',
   'test/yaesu-audit-ft891-test.js', // Yaesu CAT audit: FT-891 preamp, AGC, PROC, CW text, RTTY
   'test/log-as-test.js',
+  'test/web-operator-test.js', // ?op=CALL on ECHOCAT Web picks the operator; an unknown one is said out loud
   'test/save-qso-stall-test.js',
   'test/pota-sync-login-test.js',
   'test/pota-sync-log-test.js', // #406: the pota.app Connect step logs names and lengths, never a value

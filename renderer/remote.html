@@ -67,6 +67,7 @@
   <!-- worked-overlay-js -->
   <!-- rig-bands-js -->
   <!-- split-up-js -->
+  <!-- web-operator-js -->
   <!-- vfo-layout-js -->
   <!-- rig-gain-steps-js -->
   <!-- swr-display-js -->
@@ -401,6 +402,16 @@
         </div>
 
         <!-- Radio controls section -->
+        <!-- Who is operating this page: the log forms' "Log as" choice, where it
+             can be found. Shown with two or more operators on the desktop. -->
+        <div id="so-operator" class="log-as-section hidden">
+          <div class="so-section-label">Operator</div>
+          <div class="so-row">
+            <label class="so-label" for="so-log-as">Operating as</label>
+            <select id="so-log-as" class="so-select"></select>
+          </div>
+          <div class="so-operator-hint">Contacts you log here, CW and PSK macros and re-spots use this callsign. FT8, JS8, JTTY and SSTV always use the shack's active operator.</div>
+        </div>
         <div class="so-section-label">Radio</div>
         <div id="so-filter-row" class="so-row">
           <label class="so-label">Filter</label>

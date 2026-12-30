@@ -821,7 +821,7 @@
   // or more operators set up on the desktop, every log form here shows a
   // chooser, and the pick rides as log-qso.logAs so the desktop writes the
   // QSO into THAT operator's logbook, callsign, QRZ and Cloud. ONE choice for
-  // all three forms (one person holds this device), kept until changed; it
+  // all three forms and Settings > Operator (one person holds this device), kept until changed; it
   // is dropped if the operator list no longer holds it. A Guest Pass never
   // receives the list.
   let logAsOperators = { active: '', profiles: [] };
@@ -829,7 +829,7 @@
   // "Log as: both" (KD9WI 2026-10-17): one choice logs the QSO once for every
   // operator, each into their own logbook (the desktop takes an array).
   const LOG_AS_ALL = '__all';
-  const logAsSelects = ['lt-log-as', 'log-log-as', 'ql-log-as'].map(function (id) { return document.getElementById(id); }).filter(Boolean);
+  const logAsSelects = ['lt-log-as', 'log-log-as', 'ql-log-as', 'so-log-as'].map(function (id) { return document.getElementById(id); }).filter(Boolean);
   function logAsAllCalls() {
     const active = logAsOperators.active;
     return [active].concat(logAsOperators.profiles.filter(function (c) { return c !== active; }));
@@ -838,6 +838,22 @@
   function logAsValue() { return logAsCall === LOG_AS_ALL ? logAsAllCalls() : logAsCall; }
   function logAsTail() { return logAsCall === LOG_AS_ALL ? ' for ' + logAsAllCalls().join(' and ') : logAsCall ? ' for ' + logAsCall : ''; }
   function logAsSaveLabel(plain) { return logAsCall === LOG_AS_ALL ? 'Save for ' + logAsAllCalls().join(' + ') : logAsCall ? 'Save for ' + logAsCall : plain; }
+  // ?op=CALL in the address (lib/web-operator.js) picks the operator at every
+  // connect, so a desktop restart or operator switch cannot move this page
+  // onto someone else's log. A choice made by hand on the page wins.
+  let logAsFromUrl = WebOperator.fromQuery(location.search);
+  function applyUrlOperator() {
+    if (!logAsFromUrl) return;
+    const r = WebOperator.resolve(logAsFromUrl, { active: logAsOperators.active, profiles: logAsOperators.profiles, stationCall: myCallsign });
+    if (r.error) showToast(r.error, 12000, true);
+    else if (r.call && r.call !== logAsCall) showToast('Operating as ' + r.call, 4000);
+    logAsCall = r.call;
+  }
+  // The callsign this page's own text goes out under (CW and PSK macros,
+  // re-spot comments): the chosen operator, else the station's. FT8, JTTY,
+  // JS8 and SSTV are sent by the desktop under ITS callsign, so they keep
+  // myCallsign.
+  function operatingCall() { return logAsCall && logAsCall !== LOG_AS_ALL ? logAsCall : myCallsign; }
   function renderLogAsChoosers() {
     const active = logAsOperators.active;
     const others = logAsOperators.profiles.filter(function (c) { return c !== active; });
@@ -845,7 +861,7 @@
     if (logAsCall && logAsCall !== LOG_AS_ALL && !others.includes(logAsCall)) logAsCall = '';
     if (logAsCall === LOG_AS_ALL && !show) logAsCall = '';
     logAsSelects.forEach(function (sel) {
-      const wrap = sel.parentElement && sel.parentElement.classList.contains('log-as-wrap') ? sel.parentElement : sel;
+      const wrap = sel.closest('.log-as-section') || (sel.parentElement && sel.parentElement.classList.contains('log-as-wrap') ? sel.parentElement : sel);
       wrap.classList.toggle('hidden', !show);
       sel.innerHTML = show
         ? [active].concat(others).map(function (c) { return '<option value="' + c + '">' + c + (c === active ? ' (active)' : '') + '</option>'; }).join('') +
@@ -860,7 +876,10 @@
     sel.addEventListener('change', function () {
       const v = String(sel.value || '');
       logAsCall = v === LOG_AS_ALL ? LOG_AS_ALL : (v.toUpperCase() && v.toUpperCase() !== logAsOperators.active ? v.toUpperCase() : '');
+      logAsFromUrl = ''; // chosen by hand: the address no longer decides
       renderLogAsChoosers();
+      updateLtRespot(); // the re-spot comments name the operator
+      updateLogRespot();
     });
   });
   const ltNotes = document.getElementById('lt-notes');
@@ -2731,6 +2750,7 @@
           active: String(msg.active || '').toUpperCase(),
           profiles: Array.isArray(msg.profiles) ? msg.profiles.map(function (c) { return String(c).toUpperCase(); }) : [],
         };
+        applyUrlOperator();
         renderLogAsChoosers();
         break;
 
@@ -7193,7 +7213,7 @@
     const rstVal = logRstSent.value || '59';
     logRespotComment.value = GridMacros.fillRespotQth(base, phoneGrid)
       .replace(/\{rst\}/gi, rstVal)
-      .replace(/\{mycallsign\}/gi, myCallsign || '');
+      .replace(/\{mycallsign\}/gi, operatingCall() || '');
     // Store targets for submit + persist
     logRespotSection.dataset.targets = targets.join(',');
     logRespotComment.dataset.dxc = isDxc ? '1' : '';
@@ -7259,7 +7279,7 @@
     const rstVal = ltRstSent.value || '59';
     ltRespotComment.value = GridMacros.fillRespotQth(base, phoneGrid)
       .replace(/\{rst\}/gi, rstVal)
-      .replace(/\{mycallsign\}/gi, myCallsign || '');
+      .replace(/\{mycallsign\}/gi, operatingCall() || '');
     ltRespotSection.dataset.targets = targets.join(',');
     ltRespotComment.dataset.dxc = isDxc ? '1' : '';
   }
@@ -10408,7 +10428,7 @@
     let their = (pskTheirEl && pskTheirEl.value ? pskTheirEl.value : '').toUpperCase().trim();
     if (!their) their = (logCall && logCall.value ? logCall.value : '').trim().toUpperCase();
     return String(text || '')
-      .replace(/\$MYCALL/g, myCallsign || '')
+      .replace(/\$MYCALL/g, operatingCall() || '')
       .replace(/\$GRID/g, (phoneGrid || '').substring(0, 4))
       .replace(/\$CALL/g, their);
   }
@@ -11780,7 +11800,7 @@
     ensureCwAudioCtx();
 
     // Expand {MYCALL} locally for accurate sidetone
-    var expanded = text.replace(/\{MYCALL\}/gi, myCallsign || '');
+    var expanded = text.replace(/\{MYCALL\}/gi, operatingCall() || '');
     var upper = expanded.toUpperCase().replace(/[^A-Z0-9\s\?\=\/\.\,\+\!\(\)\&\:\;\'\"\$\@\-\_]/g, '');
 
     // Build element schedule: array of { tone: bool, durationUnits: N }
@@ -11982,6 +12002,9 @@
     // asked for so the next macro has it. CW never waits on the network.
     var call = macroCallsign();
     var expanded = CwRemoteExpand.expandForCall(text, call, qrzOpByCall, JtcatParser.baseCall).text;
+    // Another operator chosen here: the radio sends THEIR call. Otherwise the
+    // desktop fills {MYCALL}, as before.
+    if (operatingCall() !== myCallsign) expanded = WebOperator.fillMyCall(expanded, operatingCall());
     if (/\{(op_firstname|state)\}/i.test(text)) requestQrzOp(call);
     ws.send(JSON.stringify({ type: 'cw-text', text: expanded }));
     playCwTextSidetone(expanded);

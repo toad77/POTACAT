@@ -77,6 +77,8 @@ function runWebSendCwText(text, ctxOver) {
     qrzOpByCall: JOE_AND_MICHAEL,
     CwRemoteExpand: X,
     JtcatParser: { baseCall },
+    WebOperator: require('../lib/web-operator'),
+    myCallsign: 'KD9WI', operatingCall: () => 'KD9WI',
     requestQrzOp: () => {},
     playCwTextSidetone: () => {},
   }, ctxOver || {});
@@ -94,6 +96,11 @@ test('#524: ECHOCAT Web with no name for the worked call sends OM and asks for i
   const out = runWebSendCwText('{call} TNX {op_firstname}', { macroCallsign: () => 'N0NEW', requestQrzOp: (c) => asked.push(c) });
   assert.deepStrictEqual(out, ['N0NEW TNX OM']);
   assert.deepStrictEqual(asked, ['N0NEW']);
+});
+
+test('ECHOCAT Web: another operator chosen on the page is the call the radio sends', () => {
+  assert.deepStrictEqual(runWebSendCwText('CQ DE {MYCALL} K', { operatingCall: () => 'W9XYZ' }), ['CQ DE W9XYZ K']);
+  assert.deepStrictEqual(runWebSendCwText('CQ DE {MYCALL} K'), ['CQ DE {MYCALL} K'], 'nobody chosen: the desktop fills it, as before');
 });
 
 test('#524: the web page carries lib/cw-remote-expand.js inlined by the server', () => {

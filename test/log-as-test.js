@@ -183,7 +183,7 @@ test('Log QSO pop-out: chooser from its own preload, sent as logAs', () => {
 test('ECHOCAT Web: one choice for the Log tab, the log sheet and the quick log', () => {
   const js = R('renderer/remote.js');
   const html = R('renderer/remote.html');
-  for (const id of ['lt-log-as', 'log-log-as', 'ql-log-as']) assert.ok(new RegExp('id="' + id + '"').test(html), id);
+  for (const id of ['lt-log-as', 'log-log-as', 'ql-log-as', 'so-log-as']) assert.ok(new RegExp('id="' + id + '"').test(html), id);
   assert.ok(/case 'operators':/.test(js));
   assert.strictEqual((js.match(/if \(logAsCall\) baseData\.logAs = logAsValue\(\);/g) || []).length, 2, 'Log tab + sheet');
   assert.ok(/if \(logAsCall\) data\.logAs = logAsValue\(\);/.test(js), 'quick log');
