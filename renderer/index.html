@@ -258,6 +258,8 @@
            WSJT-X Mode panel at the top. -->
       <span id="wsjtx-status" class="status wsjtx-mode-chip hidden" role="button" tabindex="0" title="WSJT-X Mode is on: WSJT-X has the radio. Click for details.">WSJT-X Mode</span>
       <span id="cat-status" class="status disconnected">CAT</span>
+      <!-- Who is connected through ECHOCAT (lib/connected-chip.js); red while they transmit. Click = the list. -->
+      <button type="button" id="echocat-clients-chip" class="status connected echocat-clients-chip hidden"></button>
       <!-- Answering Winlink calls when idle (Casey 2026-12-08): shown while it runs; amber while it
            transmits. Off ends it now (the setting stays on for the next idle time). -->
       <span id="winlink-listen-chip" class="status winlink-listen-chip hidden" title="POTACAT is answering Winlink calls while you are away. Use the radio, or press Off, and it stops.">
@@ -5897,6 +5899,7 @@
   <script src="first-run-cloud.js"></script>
   <script src="echocat-review.js"></script>
   <script src="../lib/cloud-shacks.js"></script>
+  <script src="../lib/connected-chip.js"></script>
   <script src="cloud-ui.js"></script>
   <script src="pota-sync-ui.js"></script>
 </body>

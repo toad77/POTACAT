@@ -795,6 +795,9 @@ contextBridge.exposeInMainWorld('api', {
   // #1041: a contact was not saved (logContact's result). Drives the save-failed sound.
   onQsoLogFailed: (cb) => ipcRenderer.on('qso-log-failed', (_e, d) => cb(d)),
   onRemoteStatus: (cb) => ipcRenderer.on('remote-status', (_e, s) => cb(s)),
+  // Who is connected through ECHOCAT (lib/connected-chip.js rows).
+  onEchocatClients: (cb) => ipcRenderer.on('echocat-clients', (_e, rows) => cb(rows)),
+  echocatClientsGet: () => ipcRenderer.invoke('echocat-clients-get'),
   onReloadPrefs: (cb) => ipcRenderer.on('reload-prefs', () => cb()),
   onActivationAutoEnded: (cb) => ipcRenderer.on('activation-auto-ended', (_e, d) => cb(d)), // #147
   tgxlSelectAntenna: (port) => ipcRenderer.invoke('tgxl-select-antenna', port),

@@ -857,6 +857,10 @@
   // JS8 and SSTV are sent by the desktop under ITS callsign, so they keep
   // myCallsign.
   function operatingCall() { return logAsCall && logAsCall !== LOG_AS_ALL ? logAsCall : myCallsign; }
+  // Names this page in the desktop's "connected" chip. A label only.
+  function sendOperatingAs() {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'operating-as', call: logAsCall === LOG_AS_ALL ? '' : logAsCall || logAsFromUrl }));
+  }
   function renderLogAsChoosers() {
     const active = logAsOperators.active;
     const others = logAsOperators.profiles.filter(function (c) { return c !== active; });
@@ -881,6 +885,7 @@
       logAsCall = v === LOG_AS_ALL ? LOG_AS_ALL : (v.toUpperCase() && v.toUpperCase() !== logAsOperators.active ? v.toUpperCase() : '');
       logAsFromUrl = ''; // chosen by hand: the address no longer decides
       renderLogAsChoosers();
+      sendOperatingAs();
       updateLtRespot(); // the re-spot comments name the operator
       updateLogRespot();
     });
@@ -2762,6 +2767,7 @@
         };
         applyUrlOperator();
         renderLogAsChoosers();
+        sendOperatingAs();
         break;
 
       case 'log-ok':

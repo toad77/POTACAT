@@ -1484,6 +1484,18 @@ function addProfile(callsign) {
   }
 }
 
+// ECHOCAT's port is an operator setting, but a proxy, a bookmark and a guest's
+// link all point at the station. An operator who never chose a port gets the
+// one in use now, not 7300.
+function keepStationPort(call) {
+  const port = Number(settings && settings.remotePort) || 0;
+  if (!port) return;
+  const file = profileSettingsPath(call);
+  const own = _readJsonSafe(file, null);
+  if (!own || own.remotePort) return;
+  _writeJsonAtomic(file, { ...own, remotePort: port });
+}
+
 function switchProfile(callsign) {
   const call = String(callsign || '').toUpperCase().trim();
   if (!call) return { ok: false, error: 'No callsign specified.' };
@@ -1491,6 +1503,14 @@ function switchProfile(callsign) {
   // No-op if already active — prevents accidental restart from a stale UI state
   if (settings && call === String(settings.activeProfile || '').toUpperCase()) {
     return { ok: true, callsign: call, previousCallsign: call, restartRequired: false, alreadyActive: true };
+  }
+  // A guest on the radio: take it back first, so the radio's power and the
+  // owner's TX drive and EQ are put back while this process still knows them
+  // (and before the settings are saved). The restart hands it back: the
+  // guest's page reconnects on the same pass.
+  if (passLease && remoteServer && remoteServer.takeOverPass('desktop')) {
+    _passHeldForSwitch = true;
+    sendCatLog('[pass] The guest is paused while the operator changes');
   }
   // Save current operator's state (so any unsaved field changes persist),
   // flip the activeProfile pointer in the global file, then we relaunch.
@@ -1502,6 +1522,7 @@ function switchProfile(callsign) {
   // this operator, so a save before the restart would write them into the
   // new operator's file.
   let currentProfile = '';
+  try { keepStationPort(call); } catch (err) { console.error('[multi-op] ECHOCAT port not carried over:', err.message); }
   try {
     currentProfile = ProfileSwitchGuard.commitProfileSwitch(call, {
       settings, saveSettings, setActiveProfilePointer, gate: _settingsWriteGate,
@@ -1516,6 +1537,7 @@ function switchProfile(callsign) {
 }
 
 let _profileSwitchRelaunchPending = false;
+let _passHeldForSwitch = false; // switchProfile took the radio back from a guest
 async function prepareProfileSwitchRelaunch(fromCall, toCall) {
   if (_profileSwitchRelaunchPending) return;
   _profileSwitchRelaunchPending = true;
@@ -1531,6 +1553,7 @@ async function prepareProfileSwitchRelaunch(fromCall, toCall) {
   }
   try { stopIcomNetworkRxWatchdog(); } catch {}
   try { resetIcomNetworkRxPacer('profile switch'); } catch {}
+  if (_passHeldForSwitch) await new Promise(r => setTimeout(r, 500)); // the owner's power reaches the radio before the link closes
   try {
     if (cat) {
       cat.removeAllListeners();
@@ -20044,7 +20067,7 @@ function passGuestLogContact(qsoData, ctx, canReceive, origin) {
   qsoData.guestPass = true; // the guest's own POTACAT forwards it to their loggers (#553)
   if (passLease) {
     if (!qsoData.operator) qsoData.operator = onAirCall();
-    qsoData.stationLicensee = String(settings.myCallsign || '').toUpperCase();
+    qsoData.stationLicensee = String(ctx.passSession.ownerCallsign || settings.myCallsign || '').toUpperCase();
   }
   if (!qsoData.uuid || !QsoLog.isValidUuid(qsoData.uuid)) qsoData.uuid = require('crypto').randomUUID();
   const local = isLocalPassCode(ctx.passSession.code);
@@ -32362,7 +32385,7 @@ function buildPaddleKeyRig() {
         if (_cwPollResumeTimer) clearTimeout(_cwPollResumeTimer);
         _cwPollResumeTimer = setTimeout(() => {
           _cwPollResumeTimer = null;
-          cat.resumePolling();
+          if (cat) cat.resumePolling(); // the link may be gone by now (an operator switch, a rig change)
         }, 1500);
       }
       // Lazy-open the dedicated CW Key Port (if configured) on the first
@@ -33108,6 +33131,11 @@ function connectRemote() {
       }
     }
     // ─────────────────────────────────────────────────────────────────
+  });
+
+  // Who is connected, for the main window's chip (lib/connected-chip.js).
+  remoteServer.on('clients-changed', (rows) => {
+    if (win && !win.isDestroyed()) win.webContents.send('echocat-clients', rows);
   });
 
   remoteServer.on('client-disconnected', () => {
@@ -58359,6 +58387,7 @@ function cloudShackNotice(text, kind) {
   // dropdown + Manage Operators dialog. Returning shape matches what
   // the renderer expects: array of strings for list, status object for
   // switch/add/archive.
+  ipcMain.handle('echocat-clients-get', () => (remoteServer && remoteServer.running ? remoteServer.connectedRows() : []));
   ipcMain.handle('profiles-list', () => {
     return {
       active: settings && settings.activeProfile ? String(settings.activeProfile).toUpperCase() : null,

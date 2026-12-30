@@ -2121,6 +2121,21 @@ function openCatPopoverFromWsjtxChip(e) {
   _catPopoverAnchor = wsjtxStatusEl;
   openCatPopover();
 }
+// Who is connected through ECHOCAT (lib/connected-chip.js).
+(function echocatClientsChip() {
+  const el = document.getElementById('echocat-clients-chip');
+  if (!el || !window.api || !window.api.onEchocatClients) return;
+  const show = (rows) => {
+    const c = window.ConnectedChip.chip(rows);
+    el.classList.toggle('hidden', !c.show);
+    el.classList.toggle('tx', c.tx);
+    el.textContent = c.text;
+    el.title = c.title;
+  };
+  window.api.onEchocatClients(show);
+  window.api.echocatClientsGet().then(show).catch(() => {});
+  el.addEventListener('click', () => showLogToast(el.title.replace(':\n', ': ').replace(/\n/g, '; '), { duration: 6000 }));
+})();
 // Answering Winlink calls when idle (main.js winlinkListenPush): the status-bar
 // chip, green while it listens, amber while it transmits; Off ends it now.
 (function winlinkListenChip() {

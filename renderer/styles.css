@@ -7288,6 +7288,19 @@ a.settings-echocat-badge-link:hover {
 }
 .status.wsjtx-mode-chip:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
 /* Answering Winlink calls when idle: receive in the theme's green, transmit in its caution amber. */
+.status.echocat-clients-chip {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status.echocat-clients-chip.tx {
+  background: var(--tint-red);
+  color: var(--accent-red-text);
+}
 .status.winlink-listen-chip {
   display: inline-flex;
   align-items: center;
