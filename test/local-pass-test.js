@@ -223,6 +223,18 @@ const split = (r) => { const m = /#pass=(.+)\.([a-f0-9]{64})$/.exec(r.share_url)
     assert.ok(/rs\.setLocalPasses\(localPasses\)/.test(main));
   });
 
+  await check('ECHOCAT Web takes a pasted pass link in the password box (a proxy login drops the # part)', () => {
+    const web = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'remote.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'remote.html'), 'utf8');
+    const re = new RegExp(/LOCAL_PASS_RE = \/(.+)\/i;/.exec(web)[1], 'i');
+    const link = 'https://radio.example.com/#pass=local-abcdef-ghijkl.' + 'a'.repeat(64);
+    assert.strictEqual(re.exec(link)[1], 'local-abcdef-ghijkl');
+    assert.ok(re.test(link + '\n') && re.test('#pass=' + link.split('#pass=')[1]));
+    assert.ok(!re.test(link.slice(0, -1)) && !re.test('sesame42'));
+    assert.ok(link.length <= Number(/id="token-input"[^>]*maxlength="(\d+)"/.exec(html)[1]), 'the box holds a whole link');
+    assert.ok(/addEventListener\('paste'/.test(web) && /if \(tryPastedPass\(tokenInput\.value\)\) return;/.test(web));
+  });
+
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

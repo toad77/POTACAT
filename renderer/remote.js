@@ -209,7 +209,8 @@
   // Drop it before anything else runs; the credential has done its job.
   // A pass made on the shack's own computer (lib/local-pass.js) is the one that
   // still has a job here: away from the Cloud Tunnel there is no connect page.
-  const localPassLink = /^#pass=(local-[a-z]{6}-[a-z]{6})\.([a-f0-9]{64})$/i.exec(location.hash || '');
+  const LOCAL_PASS_RE = /#pass=(local-[a-z]{6}-[a-z]{6})\.([a-f0-9]{64})\s*$/i;
+  const localPassLink = LOCAL_PASS_RE.exec(location.hash || '');
   if (/^#(pair|pass)=/.test(location.hash || '')) {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   }
@@ -1863,6 +1864,7 @@
       connectBtn.disabled = true;
       connectClub(call, pass);
     } else {
+      if (tryPastedPass(tokenInput.value)) return;
       var token = tokenInput.value.trim().toUpperCase();
       // 'cookie' re-dials with the browser's cookie (after a kick, "Tap
       // Connect to take over") — there is no token to type.
@@ -1875,6 +1877,19 @@
     }
   });
 
+  // A login page in front of ECHOCAT (Pangolin, Authelia, ...) sends the guest
+  // on without the link's #pass= part, which never leaves the browser. They
+  // land here, so the box takes the whole link too.
+  function tryPastedPass(text) {
+    var m = LOCAL_PASS_RE.exec(String(text || ''));
+    if (!m) return false;
+    tokenInput.value = '';
+    signInWithLocalPass(m[1], m[2]);
+    return true;
+  }
+  tokenInput.addEventListener('paste', (e) => {
+    if (e.clipboardData && tryPastedPass(e.clipboardData.getData('text'))) e.preventDefault();
+  });
   tokenInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') connectBtn.click();
   });
